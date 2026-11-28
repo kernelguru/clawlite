@@ -238,6 +238,51 @@ def stage_item(item: Item, path: pathlib.Path, work: pathlib.Path,
             "path": f"Installers\\{name}\\{rel}", "args": args}
 
 
+def collect_packages(cfg, resolved, tw, c, work, stage_dir, winpe_dir, log):
+    """Lädt alle Pakete der aktiven Quellen und sortiert sie ein."""
+    staged, failed = [], []
+    # Quellen mit "replaces" zuerst: gelingen sie, entfällt das ersetzte Paket,
+    # sonst bleibt es als Rückfall drin (z. B. Intel-WLAN statt Killer-Suite).
+    srcs = sorted(cfg.get("sources", []), key=lambda s: 0 if s.get("replaces") else 1)
+    skip: set[str] = set()
+    for t in tw:
+        skip.update(tweaks.CATALOG[t].get("skip_items", []))
+    for src in srcs:
+        if not src.get("enabled", True):
+            continue
+        r = resolved.get(src["id"], {})
+        if not r.get("ok"):
+            msg = f"{src['id']}: {r.get('error')}"
+            log(f"! Quelle fehlgeschlagen – {msg}"
+                + (" (Rückfall auf ersetztes Paket)" if src.get("replaces") else ""))
+            if not src.get("replaces"):
+                failed.append(msg)
+            continue
+        log(f"• {src.get('name', src['id'])}")
+        ok = True
+        for d in r["items"]:
+            item = Item(**d)
+            if item.title in skip:
+                log(f"  – übersprungen: {item.title}")
+                continue
+            try:
+                path = sources.download(item, c, log)
+                staged.append(stage_item(item, path, work, stage_dir, winpe_dir, log))
+            except Exception as e:  # noqa: BLE001
+                ok = False
+                msg = f"{item.title}: {e}"
+                log(f"! {msg}")
+                if not src.get("replaces"):
+                    failed.append(msg)
+        if ok and src.get("replaces"):
+            rep = src["replaces"]
+            skip.update(rep if isinstance(rep, list) else [rep])
+            log(f"  ersetzt: {rep}")
+        elif src.get("replaces"):
+            log(f"  Rückfall: {src['replaces']} wird stattdessen verwendet")
+    return staged, failed
+
+
 # --------------------------------------------------------------- Unattend
 
 def render_unattend(opts: dict) -> str:
@@ -329,28 +374,9 @@ def build(job, opts: dict) -> pathlib.Path:
         setup_dir.mkdir(parents=True)
         stage_dir.mkdir()
         winpe_dir.mkdir()
-        staged, failed = [], []
         job.step("Treiber & Tools laden")
         with sources._client() as c:
-            for src in cfg.get("sources", []):
-                if not src.get("enabled", True):
-                    continue
-                r = resolved.get(src["id"], {})
-                if not r.get("ok"):
-                    msg = f"{src['id']}: {r.get('error')}"
-                    log(f"! Quelle fehlgeschlagen – {msg}")
-                    failed.append(msg)
-                    continue
-                log(f"• {src.get('name', src['id'])}")
-                for d in r["items"]:
-                    item = Item(**d)
-                    try:
-                        path = sources.download(item, c, log)
-                        staged.append(stage_item(item, path, work, stage_dir, winpe_dir, log))
-                    except Exception as e:  # noqa: BLE001
-                        msg = f"{item.title}: {e}"
-                        log(f"! {msg}")
-                        failed.append(msg)
+            staged, failed = collect_packages(cfg, resolved, tw, c, work, stage_dir, winpe_dir, log)
         if failed and opts.get("strict"):
             raise BuildError("Abbruch wegen fehlgeschlagener Quellen (strict):\n" + "\n".join(failed))
         if not any(winpe_dir.iterdir()):

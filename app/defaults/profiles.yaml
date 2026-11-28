@@ -11,6 +11,7 @@ profiles:
       - reserved_storage_off
       - compact_os
       - services_trim
+      - ram_trim
   gaming:
     name: Gaming
     description: Maximale Leistung – Defender aus, Updates nur manuell, VBS/HVCI aus.
@@ -22,6 +23,7 @@ profiles:
       - reserved_storage_off
       - compact_os
       - services_trim
+      - ram_trim
       - vbs_off
       - search_index_off
       - sysmain_off

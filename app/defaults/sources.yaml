@@ -8,6 +8,9 @@
 #   intel_scrape   – Intel-Downloadseite nach Link durchsuchen (experimentell)
 #   url            – feste URL
 #
+# replaces: [Titel]  – ersetzt Pakete anderer Quellen, aber nur wenn diese
+#                      Quelle erfolgreich war (sonst Rückfall auf das Original)
+#
 # mode:
 #   auto      – entpacken; enthält das Paket .inf-Dateien -> Treiber (pnputil),
 #               sonst Installer (Silent-Switch wird automatisch erkannt)
@@ -47,6 +50,17 @@ sources:
     enabled: true
     mode: auto
     include: [Intel Processor Power Management]
+
+  - id: intel-wifi
+    name: Intel Wi-Fi-Treiber (ohne Killer-Suite)
+    type: intel_scrape
+    enabled: true
+    page: https://www.intel.com/content/www/us/en/download/19351/windows-10-and-windows-11-wi-fi-drivers-for-intel-wireless-adapters.html
+    pattern: 'https://downloadmirror\.intel\.com/\d+/WiFi-[\d.]+-Driver64-Win10-Win11\.exe'
+    mode: driver          # nur die INF-Dateien, keine Killer-Dienste
+    # Klappt dieser Download/das Entpacken, entfällt das Killer-Paket von MSI –
+    # sonst wird es als Rückfall verwendet.
+    replaces: [Killer Wireless LAN Driver]
 
   - id: intel-arc
     name: Intel Arc Grafiktreiber (neuester, direkt von Intel)

@@ -74,6 +74,21 @@ CATALOG = {
         "phase": ["system"],
         "risk": "medium",
     },
+    "ram_trim": {
+        "name": "RAM sparen",
+        "desc": "Edge ohne Startup Boost/Hintergrundmodus; Druckwarteschlange, Diagnose­dienste, "
+                "Übermittlungsoptimierung und Connected Devices aus bzw. manuell. Touch-Tastatur bleibt.",
+        "phase": ["system"],
+        "risk": "low",
+    },
+    "nahimic_off": {
+        "name": "Ohne Nahimic",
+        "desc": "Nahimic-Audioeffekte (eigener Hintergrunddienst) nicht installieren. "
+                "Lautsprecher klingen evtl. etwas flacher.",
+        "phase": ["build"],
+        "risk": "low",
+        "skip_items": ["Nahimic Driver"],
+    },
     "defender_off": {
         "name": "Defender aus",
         "desc": "Defender-Dienste und SmartScreen offline in der WIM deaktiviert. Kein Virenschutz mehr!",

@@ -20,6 +20,16 @@ function Set-Svc($Name, $Mode) {
     }
 }
 
+# Starttyp direkt in der Registry setzen – klappt auch bei geschützten Diensten (z. B. DoSvc)
+# 2 = automatisch, 3 = manuell, 4 = deaktiviert
+function Set-SvcStart($Name, [int]$Start) {
+    $k = "HKLM:\SYSTEM\CurrentControlSet\Services\$Name"
+    if (Test-Path $k) {
+        try { Set-ItemProperty -Path $k -Name Start -Value $Start -Type DWord -ErrorAction Stop; Write-Host "Dienst $Name -> Start=$Start" }
+        catch { Write-Host "Dienst ${Name}: $($_.Exception.Message)" }
+    }
+}
+
 # ---------------------------------------------------------------- Paket entpacken
 if (Test-Path "$Root\payload.zip") {
     Write-Host '== payload.zip entpacken'
@@ -77,6 +87,16 @@ if (Has 'services_trim') {
     foreach ($s in 'MapsBroker', 'lfsvc', 'RetailDemo', 'RemoteRegistry', 'Fax', 'WpcMonSvc', 'PhoneSvc') { Set-Svc $s 'Disabled' }
     foreach ($s in 'WerSvc', 'wisvc', 'TrkWks') { Set-Svc $s 'Manual' }
     # Xbox-Dienste (XblAuthManager, XblGameSave, XboxNetApiSvc) bleiben bewusst aktiv
+}
+
+if (Has 'ram_trim') {
+    $edge = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'
+    Set-Reg $edge 'StartupBoostEnabled' 0
+    Set-Reg $edge 'BackgroundModeEnabled' 0
+    Set-Reg $edge 'HubsSidebarEnabled' 0
+    foreach ($s in 'Spooler', 'DPS', 'WdiServiceHost', 'WdiSystemHost', 'DiagTrack') { Set-SvcStart $s 4 }
+    foreach ($s in 'DoSvc', 'CDPSvc', 'PrintNotify') { Set-SvcStart $s 3 }
+    # TabletInputService (Touch-Tastatur) und Bluetooth bleiben unangetastet
 }
 
 if (Has 'search_index_off') { Stop-Service WSearch -Force -ErrorAction SilentlyContinue; Set-Svc 'WSearch' 'Disabled' }

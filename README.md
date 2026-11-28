@@ -13,6 +13,8 @@ die automatisch frisch aus dem Netz geladen werden.
    - **MSI-Support-API** (`msi.com/api/v1/product/support/panel`) – alle Claw-A1M-Treiber
      und MSI Center M, jeweils neueste Version, **SHA-256-geprüft**
    - **winget** von GitHub (fehlt in der LTSC)
+   - **Intel-WLAN-Treiber** direkt von Intel statt der Killer-Suite von MSI – klappt
+     der Download nicht, wird automatisch das Killer-Paket verwendet
    - optional: neuester Intel-Arc-Treiber direkt von Intel
 4. Pakete einsortieren: Enthält ein Paket `.inf`-Dateien, wird es per `pnputil` installiert,
    sonst als Installer (Silent-Switch wird erkannt: MSI, Inno, NSIS, InstallShield, WiX).
@@ -33,6 +35,8 @@ Logs: `C:\ClawSetup\logs`, Zusammenfassung: `clawlite-Status.txt` auf dem Deskto
 | Telemetrie minimal, keine Vorschläge, Game DVR aus | ✓ | ✓ |
 | Ruhezustand aus, reservierter Speicher aus, CompactOS | ✓ | ✓ |
 | Unnötige Dienste (Xbox-Dienste bleiben!) | ✓ | ✓ |
+| RAM sparen: Edge ohne Startup Boost/Hintergrund, Druck-, Diagnose-, Übermittlungs- und CDP-Dienste aus | ✓ | ✓ |
+| Ohne Nahimic (Audioeffekte) | optional | optional |
 | VBS/HVCI aus | | ✓ |
 | Suchindex & SysMain aus | | ✓ |
 | Updates nur manuell, keine Treiber über Windows Update | | ✓ |
@@ -79,6 +83,10 @@ wird die Datei geprüft, sonst wird die Prüfsumme nach dem Download angezeigt.
 Links, die auf eine Webseite statt auf die Datei zeigen, werden abgelehnt.
 
 ## Quellen anpassen
+
+Neue Standardquellen aus Updates werden automatisch an die eigene `sources.yaml`
+angehängt (selbst gelöschte bleiben gelöscht). Profile kommen aus dem Image; eigene
+Profile per `/data/profiles.yaml`.
 
 `/data/sources.yaml` – in der Oberfläche unter **Treiber & Tools → YAML bearbeiten**.
 Weitere Typen: `url` (feste URL, optional `sha256`), `github_release` (Assets per Regex).

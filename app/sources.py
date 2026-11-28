@@ -189,7 +189,7 @@ def resolve_intel(src: dict, c: httpx.Client) -> list[Item]:
     name = url.rsplit("/", 1)[-1]
     ver = ".".join(re.findall(r"\d+", name))
     return [Item(source_id=src["id"], title=src.get("name", name), version=ver,
-                 url=url, filename=name, category="Graphics",
+                 url=url, filename=name, category=src.get("category", ""),
                  mode=src.get("mode", "installer"),
                  install_args=_args_for(src, src.get("name", name)))]
 
