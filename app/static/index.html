@@ -80,6 +80,17 @@
   <input type="file" id="isofile" accept=".iso" hidden onchange="uploadIso(this.files[0])">
   <div id="isos" class="muted">lade …</div>
   <progress id="upprog" value="0" max="100" hidden></progress>
+  <details style="margin-top:12px" id="fetchbox">
+    <summary>ISO per URL laden</summary>
+    <div class="grid" style="margin-top:10px">
+      <label class="f" style="grid-column:1/-1">Direkter Download-Link<input type="text" id="isourl" placeholder="https://…/windows_11_iot_enterprise_ltsc_2024_x64.iso"></label>
+      <label class="f">SHA-256 (optional, empfohlen)<input type="text" id="isosha" class="mono" placeholder="64 Hex-Zeichen"></label>
+      <label class="f">Dateiname (optional)<input type="text" id="isoname" placeholder="automatisch"></label>
+    </div>
+    <div class="row" style="margin-top:8px"><button class="primary" onclick="fetchIso()">Herunterladen</button>
+      <span class="muted">Ohne Prüfsumme wird die SHA-256 nach dem Download angezeigt – zum Vergleichen.</span></div>
+  </details>
+  <div id="isodl"></div>
   <p class="muted">Tipp: Große ISOs kannst du auch direkt nach <span class="mono">/data/iso</span> kopieren.</p>
 </section>
 
@@ -189,6 +200,29 @@ function uploadIso(file) {
   xhr.open('POST', '/api/isos/upload');
   xhr.setRequestHeader('X-Filename', file.name);
   xhr.send(file);
+}
+let dlTimer = null;
+async function fetchIso() {
+  const body = { url: $('#isourl').value.trim(), sha256: $('#isosha').value.trim(), filename: $('#isoname').value.trim() };
+  try { await api('/api/isos/fetch', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+        $('#isourl').value = ''; pollDownloads() }
+  catch (e) { alert(e.message) }
+}
+async function pollDownloads() {
+  clearTimeout(dlTimer);
+  const ds = await api('/api/isos/downloads');
+  $('#isodl').innerHTML = ds.map(d => {
+    const pct = d.total ? Math.round(d.done / d.total * 100) : null;
+    const head = `<div class="row" style="margin-top:10px"><span class="pill ${d.status === 'fertig' ? 'ok' : d.status === 'fehler' ? 'bad' : 'warn'}">${d.status}</span>
+      <span class="mono">${esc(d.name || d.url)}</span>`;
+    if (d.status === 'läuft') return head + `<span class="muted">${gb(d.done)}${d.total ? ' / ' + gb(d.total) : ''} · ${(d.speed / 1e6).toFixed(1)} MB/s</span>
+      <button class="danger" onclick="api('/api/isos/downloads/${d.id}/cancel',{method:'POST'})">Abbrechen</button></div>
+      <progress value="${pct ?? 0}" max="100"></progress>`;
+    if (d.status === 'fertig') return head + `</div><div class="muted mono" style="word-break:break-all">SHA-256: ${esc(d.sha256)}${d.expect ? ' <span class="ok">✓ geprüft</span>' : ''}</div>`;
+    return head + `</div><div class="bad">${esc(d.error)}</div>`;
+  }).join('');
+  if (ds.some(d => d.status === 'läuft')) dlTimer = setTimeout(pollDownloads, 1500);
+  else if (ds.length) loadIsos();
 }
 async function delIso(n) { if (confirm(`${n} löschen?`)) { await api('/api/isos/' + encodeURIComponent(n), { method: 'DELETE' }); loadIsos() } }
 
@@ -306,7 +340,7 @@ for (const [k, v] of Object.entries(saved)) { const el = $('#' + k); if (el) el.
 document.querySelectorAll('input:not([type=password]):not([type=file]):not([name=iso]), select').forEach(el => el.addEventListener('change', () => {
   const f = {}; for (const k of ['username', 'computername', 'compression', 'edition', 'no_prompt', 'strict']) {
     const e = $('#' + k); f[k] = e.type === 'checkbox' ? e.checked : e.value } store.set('form', f) }));
-Promise.all([loadStatus(), loadIsos(), loadProfiles(), loadSources(), loadOutputs(), resumeJob()]).catch(e => console.error(e));
+Promise.all([loadStatus(), loadIsos(), pollDownloads(), loadProfiles(), loadSources(), loadOutputs(), resumeJob()]).catch(e => console.error(e));
 </script>
 </body>
 </html>

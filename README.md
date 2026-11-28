@@ -71,6 +71,13 @@ Repo privat, einmal `docker login ghcr.io` mit einem PAT (`read:packages`) – o
 | `AUTO_BUILD` | `false` | bei neuen Versionen mit den letzten Einstellungen neu bauen |
 | `KEEP_OUTPUTS` | `3` | Anzahl fertiger ISOs, die behalten werden |
 
+## Basis-ISO
+
+Hochladen über die Oberfläche, direkt nach `/data/iso` kopieren oder unter
+**Basis-ISO → ISO per URL laden** einen direkten Download-Link einfügen. Mit SHA-256
+wird die Datei geprüft, sonst wird die Prüfsumme nach dem Download angezeigt.
+Links, die auf eine Webseite statt auf die Datei zeigen, werden abgelehnt.
+
 ## Quellen anpassen
 
 `/data/sources.yaml` – in der Oberfläche unter **Treiber & Tools → YAML bearbeiten**.

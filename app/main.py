@@ -11,7 +11,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import jobs, settings, sources, tweaks
+from . import isofetch, jobs, settings, sources, tweaks
 
 settings.init()
 app = FastAPI(title="clawlite")
@@ -64,6 +64,27 @@ async def upload_iso(request: Request):
             f.write(chunk)
     tmp.replace(dest)
     return {"name": name, "size": dest.stat().st_size}
+
+
+@app.post("/api/isos/fetch")
+async def fetch_iso(request: Request):
+    body = await request.json()
+    try:
+        return isofetch.start(body.get("url"), body.get("sha256"), body.get("filename"))
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    except RuntimeError as e:
+        raise HTTPException(409, str(e)) from e
+
+
+@app.get("/api/isos/downloads")
+def iso_downloads():
+    return isofetch.all_downloads()
+
+
+@app.post("/api/isos/downloads/{did}/cancel")
+def cancel_iso_download(did: str):
+    return {"ok": isofetch.cancel(did)}
 
 
 @app.delete("/api/isos/{name}")
