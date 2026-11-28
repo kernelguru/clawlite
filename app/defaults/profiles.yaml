@@ -1,0 +1,29 @@
+# Profile = Liste von Tweak-IDs (Beschreibungen siehe Weboberfläche / app/tweaks.py)
+profiles:
+  safe:
+    name: Safe
+    description: Defender und automatische Updates bleiben an. Nur risikoarme Optimierungen.
+    tweaks:
+      - telemetry_off
+      - consumer_features_off
+      - gamedvr_off
+      - hibernate_off
+      - reserved_storage_off
+      - compact_os
+      - services_trim
+  gaming:
+    name: Gaming
+    description: Maximale Leistung – Defender aus, Updates nur manuell, VBS/HVCI aus.
+    tweaks:
+      - telemetry_off
+      - consumer_features_off
+      - gamedvr_off
+      - hibernate_off
+      - reserved_storage_off
+      - compact_os
+      - services_trim
+      - vbs_off
+      - search_index_off
+      - sysmain_off
+      - updates_manual
+      - defender_off

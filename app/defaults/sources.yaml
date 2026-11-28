@@ -1,0 +1,80 @@
+# Quellenliste für die MSI Claw A1M
+# Wird beim ersten Start nach /data/sources.yaml kopiert und kann in der
+# Weboberfläche bearbeitet werden.
+#
+# Typen:
+#   msi_api        – offizielle MSI-Support-API (JSON, mit SHA-256)
+#   github_release – neuestes GitHub-Release, Assets per Regex
+#   intel_scrape   – Intel-Downloadseite nach Link durchsuchen (experimentell)
+#   url            – feste URL
+#
+# mode:
+#   auto      – entpacken; enthält das Paket .inf-Dateien -> Treiber (pnputil),
+#               sonst Installer (Silent-Switch wird automatisch erkannt)
+#   driver    – nur als Treiber behandeln
+#   installer – immer als Installer ausführen
+#   winget_bootstrap – winget-Pakete für die LTSC
+
+sources:
+  - id: msi-drivers
+    name: MSI Claw A1M – alle Treiber
+    type: msi_api
+    product: Claw-A1M
+    category: driver
+    os: Win11 64
+    enabled: true
+    mode: auto
+    exclude: []
+    # Diese Kategorien zusätzlich nach $WinPEDriver$ (schon im Setup geladen)
+    winpe_categories: [Storage]
+
+  - id: msi-center-m
+    name: MSI Center M (Controller, Leistungsprofile, Live Update)
+    type: msi_api
+    product: Claw-A1M
+    category: utility
+    os: Win11 64
+    enabled: true
+    mode: installer      # nie als Treiber zerlegen
+    include: [MSI Center M]
+
+  - id: intel-ppm
+    name: Intel Processor Power Management
+    type: msi_api
+    product: Claw-A1M
+    category: utility
+    os: Win11 64
+    enabled: true
+    mode: auto
+    include: [Intel Processor Power Management]
+
+  - id: intel-arc
+    name: Intel Arc Grafiktreiber (neuester, direkt von Intel)
+    type: intel_scrape
+    enabled: false   # experimentell; MSI liefert bereits einen geprüften GPU-Treiber
+    page: https://www.intel.com/content/www/us/en/download/785597/intel-arc-iris-xe-graphics-windows.html
+    pattern: 'https://downloadmirror\.intel\.com/\d+/gfx_win_[\d.]+\.exe'
+    mode: installer
+    install_args: "-s"
+
+  - id: winget
+    name: winget (App Installer) – fehlt in der LTSC
+    type: github_release
+    repo: microsoft/winget-cli
+    enabled: true
+    mode: winget_bootstrap
+    assets:
+      - '\.msixbundle$'
+      - '^DesktopAppInstaller_Dependencies\.zip$'
+      - 'License1\.xml$'
+
+# Werden beim ersten Login per winget installiert (Internet nötig)
+winget_packages:
+  - {id: Microsoft.VCRedist.2015+.x64, enabled: true}
+  - {id: Microsoft.VCRedist.2015+.x86, enabled: true}
+  - {id: Microsoft.DirectX, enabled: true}
+  - {id: Microsoft.DotNet.DesktopRuntime.8, enabled: true}
+  - {id: Valve.Steam, enabled: true}
+  - {id: Playnite.Playnite, enabled: false}
+  - {id: 7zip.7zip, enabled: true}
+  - {id: Intel.IntelDriverAndSupportAssistant, enabled: false}

@@ -1,0 +1,15 @@
+services:
+  clawlite:
+    image: ghcr.io/kernelguru/clawlite:latest
+    # build: .            # alternativ lokal bauen
+    container_name: clawlite
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data      # ISOs, Cache, fertige Builds – mind. 30 GB frei
+    environment:
+      - TZ=Europe/Berlin
+      - AUTO_CHECK_HOURS=24   # täglich nach neuen Treibern schauen (0 = aus)
+      - AUTO_BUILD=false      # true = bei neuen Versionen automatisch neu bauen
+      - KEEP_OUTPUTS=3        # so viele fertige ISOs behalten

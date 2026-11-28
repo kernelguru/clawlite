@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>clawlite – Windows 11 für die MSI Claw</title>
+<style>
+  :root {
+    --bg: #0e1013; --panel: #161a1f; --line: #262c34; --text: #e6e9ee; --dim: #8b95a3;
+    --accent: #e8a33d; --ok: #4fbf7a; --warn: #e8a33d; --bad: #e5534b;
+    --mono: ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 20px 20px 8px; max-width: 980px; margin: auto; display: flex;
+           align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 22px; letter-spacing: -.01em; }
+  header h1 b { color: var(--accent); }
+  header .sub { color: var(--dim); font-size: 13px; }
+  #status { margin-left: auto; font: 12px var(--mono); color: var(--dim); }
+  main { max-width: 980px; margin: auto; padding: 8px 20px 60px; display: grid; gap: 16px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  h2 { margin: 0 0 12px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim);
+       display: flex; align-items: center; gap: 8px; }
+  h2 .n { color: var(--accent); font-family: var(--mono); }
+  h2 .right { margin-left: auto; display: flex; gap: 6px; text-transform: none; letter-spacing: 0; }
+  button, .btn { background: #232931; color: var(--text); border: 1px solid #333b45; border-radius: 7px;
+           padding: 7px 12px; font: inherit; font-size: 13px; cursor: pointer; text-decoration: none; }
+  button:hover, .btn:hover { border-color: #4a5462; }
+  button.primary { background: var(--accent); color: #1a1205; border-color: var(--accent); font-weight: 600; }
+  button.danger { color: var(--bad); }
+  button:disabled { opacity: .5; cursor: default; }
+  input[type=text], input[type=password], select, textarea {
+    background: #0f1216; color: var(--text); border: 1px solid #2e353f; border-radius: 7px;
+    padding: 8px 10px; font: inherit; width: 100%; }
+  textarea { font: 12.5px/1.5 var(--mono); min-height: 340px; resize: vertical; }
+  label.f { display: grid; gap: 4px; font-size: 12px; color: var(--dim); }
+  .grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .muted { color: var(--dim); font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  td, th { text-align: left; padding: 8px 6px; border-top: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--dim); font-weight: 500; font-size: 12px; border-top: 0; }
+  .mono { font-family: var(--mono); font-size: 12.5px; }
+  .pill { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 99px; border: 1px solid; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+  .profiles { display: grid; gap: 10px; grid-template-columns: 1fr 1fr; }
+  .prof { border: 1px solid var(--line); border-radius: 9px; padding: 12px; cursor: pointer; }
+  .prof.sel { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .prof h3 { margin: 0 0 4px; font-size: 16px; }
+  .tweaks { display: grid; gap: 4px; margin-top: 12px; }
+  .tw { display: flex; gap: 10px; align-items: flex-start; padding: 6px 4px; border-radius: 6px; }
+  .tw:hover { background: #1b2026; }
+  .tw .d { color: var(--dim); font-size: 12.5px; }
+  .tw input { margin-top: 4px; accent-color: var(--accent); }
+  .risk-medium b { color: var(--warn); } .risk-high b { color: var(--bad); }
+  #log { background: #0a0c0f; border: 1px solid var(--line); border-radius: 8px; padding: 10px;
+         font: 12px/1.5 var(--mono); height: 320px; overflow: auto; white-space: pre-wrap; color: #b9c2ce; }
+  #log .s { color: var(--accent); } #log .e { color: var(--bad); } #log .g { color: var(--ok); }
+  details summary { cursor: pointer; color: var(--dim); font-size: 13px; margin-top: 10px; }
+  .items { margin: 4px 0 0; padding: 0; list-style: none; }
+  .items li { font-size: 12.5px; color: var(--dim); }
+  .items li span { color: var(--text); }
+  progress { width: 100%; accent-color: var(--accent); }
+  @media (max-width: 640px) { .profiles { grid-template-columns: 1fr; } .hide-sm { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>claw<b>lite</b></h1>
+  <span class="sub">Windows 11 IoT Enterprise LTSC · optimiert für MSI Claw A1M</span>
+  <span id="status">…</span>
+</header>
+<main>
+
+<section>
+  <h2><span class="n">01</span> Basis-ISO
+    <span class="right"><button onclick="$('#isofile').click()">ISO hochladen</button></span></h2>
+  <input type="file" id="isofile" accept=".iso" hidden onchange="uploadIso(this.files[0])">
+  <div id="isos" class="muted">lade …</div>
+  <progress id="upprog" value="0" max="100" hidden></progress>
+  <p class="muted">Tipp: Große ISOs kannst du auch direkt nach <span class="mono">/data/iso</span> kopieren.</p>
+</section>
+
+<section>
+  <h2><span class="n">02</span> Profil & Tweaks</h2>
+  <div class="profiles" id="profiles"></div>
+  <div class="tweaks" id="tweaks"></div>
+</section>
+
+<section>
+  <h2><span class="n">03</span> Installation</h2>
+  <div class="grid">
+    <label class="f">Benutzername<input type="text" id="username" value="Gamer"></label>
+    <label class="f">Passwort (leer = keins)<input type="password" id="password"></label>
+    <label class="f">Computername<input type="text" id="computername" value="CLAW" maxlength="15"></label>
+    <label class="f">Produktschlüssel (optional)<input type="text" id="product_key" placeholder="XXXXX-…"></label>
+    <label class="f">Image-Kompression
+      <select id="compression">
+        <option value="esd">ESD/LZMS – kleinste ISO (Build langsamer)</option>
+        <option value="wim">WIM/LZX – schneller</option>
+      </select></label>
+    <label class="f">Edition (Regex, leer = automatisch IoT LTSC)<input type="text" id="edition" placeholder="IoT Enterprise LTSC"></label>
+  </div>
+  <div class="row" style="margin-top:12px">
+    <label class="row muted"><input type="checkbox" id="no_prompt" checked> Kein „Press any key“ beim Booten</label>
+    <label class="row muted"><input type="checkbox" id="strict"> Abbrechen, wenn eine Quelle fehlt</label>
+    <label class="row bad"><input type="checkbox" id="wipe_disk"> Datenträger 0 automatisch löschen</label>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">04</span> Treiber & Tools
+    <span class="right">
+      <button onclick="checkAll(this)">Alle prüfen</button>
+      <button onclick="toggleEditor()">YAML bearbeiten</button>
+    </span></h2>
+  <table>
+    <thead><tr><th style="width:36px"></th><th>Quelle</th><th class="hide-sm">Typ</th><th>Status</th><th></th></tr></thead>
+    <tbody id="srcs"></tbody>
+  </table>
+  <div id="wingetinfo" class="muted" style="margin-top:10px"></div>
+  <div id="editor" hidden style="margin-top:12px">
+    <textarea id="yaml" spellcheck="false"></textarea>
+    <div class="row" style="margin-top:8px">
+      <button class="primary" onclick="saveYaml()">Speichern</button>
+      <button onclick="resetYaml()">Standard laden</button>
+      <span id="yamlmsg" class="muted"></span>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">05</span> Build
+    <span class="right"><button class="primary" id="buildbtn" onclick="startBuild()">ISO bauen</button></span></h2>
+  <div class="row muted" id="jobinfo">Noch kein Build gestartet.</div>
+  <div id="log" style="margin-top:10px"></div>
+</section>
+
+<section>
+  <h2><span class="n">06</span> Fertige ISOs</h2>
+  <div id="outputs" class="muted">–</div>
+</section>
+
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const api = async (path, opt = {}) => {
+  const r = await fetch(path, opt);
+  if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m } catch {} throw new Error(m) }
+  const ct = r.headers.get('content-type') || '';
+  return ct.includes('json') ? r.json() : r.text();
+};
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const gb = b => (b / 1e9).toFixed(2) + ' GB';
+const ago = t => { if (!t) return 'nie'; const m = Math.round((Date.now()/1000 - t) / 60);
+  return m < 1 ? 'gerade' : m < 60 ? `vor ${m} min` : m < 1440 ? `vor ${Math.round(m/60)} h` : `vor ${Math.round(m/1440)} d` };
+const store = { get: k => { try { return JSON.parse(localStorage.getItem('clawlite.' + k)) } catch { return null } },
+                set: (k, v) => { try { localStorage.setItem('clawlite.' + k, JSON.stringify(v)) } catch {} } };
+
+let state = { iso: null, profile: store.get('profile') || 'gaming', tweaks: null, profiles: {}, catalog: {} };
+
+// ---------------------------------------------------------------- Status
+async function loadStatus() {
+  const s = await api('/api/status');
+  const missing = Object.entries(s.tools).filter(([, v]) => !v).map(([k]) => k);
+  $('#status').innerHTML = (missing.length ? `<span class="bad">fehlt: ${missing.join(', ')}</span> · ` : '')
+    + `${s.free_gb} GB frei` + (s.auto_check_hours ? ` · Auto-Check ${s.auto_check_hours} h` + (s.auto_build ? ' + Build' : '') : '');
+}
+
+// ---------------------------------------------------------------- ISOs
+async function loadIsos() {
+  const isos = await api('/api/isos');
+  if (!isos.length) { $('#isos').innerHTML = 'Keine ISO vorhanden – lade deine Windows 11 IoT Enterprise LTSC ISO hoch.'; return }
+  if (!isos.find(i => i.name === state.iso)) state.iso = store.get('iso') && isos.find(i => i.name === store.get('iso')) ? store.get('iso') : isos[0].name;
+  $('#isos').innerHTML = '<table>' + isos.map(i => `<tr>
+    <td style="width:30px"><input type="radio" name="iso" ${i.name === state.iso ? 'checked' : ''} onchange="state.iso='${esc(i.name)}';store.set('iso',state.iso)"></td>
+    <td class="mono">${esc(i.name)}</td><td class="muted">${gb(i.size)}</td>
+    <td style="text-align:right"><button class="danger" onclick="delIso('${esc(i.name)}')">Löschen</button></td></tr>`).join('') + '</table>';
+}
+function uploadIso(file) {
+  if (!file) return;
+  const xhr = new XMLHttpRequest(), p = $('#upprog');
+  p.hidden = false; p.value = 0;
+  xhr.upload.onprogress = e => { if (e.lengthComputable) p.value = e.loaded / e.total * 100 };
+  xhr.onload = () => { p.hidden = true; if (xhr.status >= 300) alert('Upload fehlgeschlagen: ' + xhr.responseText); state.iso = file.name; loadIsos() };
+  xhr.onerror = () => { p.hidden = true; alert('Upload abgebrochen') };
+  xhr.open('POST', '/api/isos/upload');
+  xhr.setRequestHeader('X-Filename', file.name);
+  xhr.send(file);
+}
+async function delIso(n) { if (confirm(`${n} löschen?`)) { await api('/api/isos/' + encodeURIComponent(n), { method: 'DELETE' }); loadIsos() } }
+
+// ---------------------------------------------------------------- Profile
+async function loadProfiles() {
+  const r = await api('/api/profiles');
+  state.profiles = r.profiles; state.catalog = r.catalog;
+  if (!state.profiles[state.profile]) state.profile = Object.keys(state.profiles)[0];
+  state.tweaks = store.get('tweaks.' + state.profile) || [...state.profiles[state.profile].tweaks];
+  renderProfiles();
+}
+function renderProfiles() {
+  $('#profiles').innerHTML = Object.entries(state.profiles).map(([id, p]) => `
+    <div class="prof ${id === state.profile ? 'sel' : ''}" onclick="selectProfile('${id}')">
+      <h3>${esc(p.name)}</h3><div class="muted">${esc(p.description)}</div></div>`).join('');
+  const def = state.profiles[state.profile].tweaks;
+  $('#tweaks').innerHTML = Object.entries(state.catalog).map(([id, t]) => `
+    <label class="tw risk-${t.risk}">
+      <input type="checkbox" ${state.tweaks.includes(id) ? 'checked' : ''} onchange="toggleTweak('${id}', this.checked)">
+      <div><b>${esc(t.name)}</b>${def.includes(id) ? '' : ' <span class="pill muted">extra</span>'}
+      ${t.risk === 'high' ? ' <span class="pill bad">Risiko</span>' : ''}
+      <div class="d">${esc(t.desc)}</div></div></label>`).join('')
+    + `<div class="row" style="margin-top:6px"><button onclick="resetTweaks()">Profil-Standard</button></div>`;
+}
+function selectProfile(id) { state.profile = id; store.set('profile', id);
+  state.tweaks = store.get('tweaks.' + id) || [...state.profiles[id].tweaks]; renderProfiles() }
+function toggleTweak(id, on) { state.tweaks = on ? [...new Set([...state.tweaks, id])] : state.tweaks.filter(t => t !== id);
+  store.set('tweaks.' + state.profile, state.tweaks); renderProfiles() }
+function resetTweaks() { state.tweaks = [...state.profiles[state.profile].tweaks]; store.set('tweaks.' + state.profile, null); renderProfiles() }
+
+// ---------------------------------------------------------------- Quellen
+async function loadSources() {
+  const r = await api('/api/sources');
+  $('#yaml').value = r.yaml;
+  const res = r.resolved || {};
+  $('#srcs').innerHTML = (r.config.sources || []).map(s => {
+    const x = res[s.id];
+    let st = '<span class="muted">nicht geprüft</span>';
+    if (x) st = x.ok ? `<span class="ok">✓ ${x.items.length} Paket(e)</span> <span class="muted">· ${ago(x.checked)}</span>`
+                     : `<span class="bad">✗ ${esc(x.error)}</span>`;
+    const items = x && x.ok && x.items.length ? `<details><summary>Versionen</summary><ul class="items">${
+      x.items.map(i => `<li><span>${esc(i.title)}</span> ${esc(i.version)} <span class="muted">${esc(i.release)}${i.sha256 ? ' · SHA-256' : ''}${i.winpe ? ' · WinPE' : ''}</span></li>`).join('')}</ul></details>` : '';
+    return `<tr><td><input type="checkbox" ${s.enabled !== false ? 'checked' : ''} onchange="toggleSrc('${esc(s.id)}', this.checked)"></td>
+      <td><b>${esc(s.name || s.id)}</b>${items}</td><td class="hide-sm mono muted">${esc(s.type)}</td>
+      <td>${st}</td><td style="text-align:right"><button onclick="testSrc('${esc(s.id)}', this)">Test</button></td></tr>`;
+  }).join('');
+  const wp = (r.config.winget_packages || []).filter(p => p.enabled !== false).map(p => p.id);
+  $('#wingetinfo').innerHTML = wp.length ? `Beim ersten Login per winget: <span class="mono">${wp.map(esc).join(', ')}</span> <span class="muted">(im YAML änderbar)</span>` : '';
+}
+async function toggleSrc(id, on) { try { await api(`/api/sources/${encodeURIComponent(id)}/enabled?enabled=${on}`, { method: 'POST' }) } catch (e) { alert(e.message) } loadSources() }
+async function testSrc(id, b) { b.disabled = true; b.textContent = '…'; try { await api(`/api/sources/${encodeURIComponent(id)}/check`, { method: 'POST' }) } catch (e) { alert(e.message) } loadSources() }
+async function checkAll(b) { b.disabled = true; b.textContent = 'prüfe …'; try { await api('/api/sources/check', { method: 'POST' }) } catch (e) { alert(e.message) } b.disabled = false; b.textContent = 'Alle prüfen'; loadSources() }
+function toggleEditor() { $('#editor').hidden = !$('#editor').hidden }
+async function saveYaml() {
+  try { await api('/api/sources', { method: 'PUT', body: $('#yaml').value, headers: { 'content-type': 'text/plain' } });
+        $('#yamlmsg').innerHTML = '<span class="ok">gespeichert</span>'; loadSources() }
+  catch (e) { $('#yamlmsg').innerHTML = `<span class="bad">${esc(e.message)}</span>` }
+}
+async function resetYaml() { if (confirm('Eigene Änderungen im Editor durch die Standardliste ersetzen? (Erst mit „Speichern“ übernommen)')) $('#yaml').value = await api('/api/defaults/sources') }
+
+// ---------------------------------------------------------------- Build
+let job = null, since = 0, timer = null;
+async function startBuild() {
+  if (!state.iso) return alert('Bitte zuerst eine ISO wählen');
+  if ($('#wipe_disk').checked && !confirm('Die Installation löscht dann Datenträger 0 ohne Rückfrage. Sicher?')) return;
+  if (state.tweaks.includes('defender_off') && !confirm('Defender wird komplett deaktiviert. Fortfahren?')) return;
+  const opts = { iso: state.iso, profile: state.profile, tweaks: state.tweaks };
+  for (const k of ['username', 'password', 'computername', 'product_key', 'compression', 'edition']) opts[k] = $('#' + k).value.trim();
+  for (const k of ['no_prompt', 'strict', 'wipe_disk']) opts[k] = $('#' + k).checked;
+  try { const r = await api('/api/builds', { method: 'POST', body: JSON.stringify(opts), headers: { 'content-type': 'application/json' } });
+        job = r.id; since = 0; $('#log').innerHTML = ''; poll() }
+  catch (e) { alert(e.message) }
+}
+async function poll() {
+  clearTimeout(timer);
+  if (!job) return;
+  const j = await api(`/api/jobs/${job}?since=${since}`);
+  since = j.total;
+  const L = $('#log'), atEnd = L.scrollTop + L.clientHeight >= L.scrollHeight - 30;
+  L.insertAdjacentHTML('beforeend', j.lines.map(l => {
+    const c = l.includes('── ') ? 's' : (l.includes('✗') || l.includes(' ! ')) ? 'e' : l.includes('✓ Fertig') ? 'g' : '';
+    return `<div class="${c}">${esc(l)}</div>` }).join(''));
+  if (atEnd) L.scrollTop = L.scrollHeight;
+  const cls = j.status === 'fertig' ? 'ok' : j.status === 'fehler' ? 'bad' : 'warn';
+  $('#jobinfo').innerHTML = `<span class="pill ${cls}">${j.status}</span> <span>${esc(j.step)}</span>
+    <span class="muted">· ${esc(j.profile)} · ${esc(j.iso)} · ${j.trigger}</span>`;
+  $('#buildbtn').disabled = j.status === 'läuft' || j.status === 'wartet';
+  if (j.status === 'läuft' || j.status === 'wartet') timer = setTimeout(poll, 1500);
+  else { loadOutputs(); loadStatus(); loadSources() }
+}
+async function resumeJob() {
+  const js = await api('/api/jobs');
+  if (js.length) { job = js[0].id; since = 0; poll() }
+}
+
+// ---------------------------------------------------------------- Outputs
+async function loadOutputs() {
+  const o = await api('/api/outputs');
+  if (!o.length) { $('#outputs').innerHTML = 'Noch keine ISO gebaut.'; return }
+  $('#outputs').innerHTML = '<table>' + o.map(x => {
+    const m = x.meta || {};
+    const drv = (m.drivers || []).length, inst = (m.installers || []).length;
+    const man = (m.installers || []).filter(i => i.args == null).length;
+    return `<tr><td><div class="mono">${esc(x.name)}</div>
+      <div class="muted">${gb(x.size)} · ${esc(m.edition || '')} · ${drv} Treiber · ${inst} Installer${man ? ` (${man} manuell)` : ''}
+      ${(m.failed || []).length ? ` · <span class="bad">${m.failed.length} fehlgeschlagen</span>` : ''}</div></td>
+      <td style="text-align:right;white-space:nowrap"><a class="btn" href="/api/outputs/${encodeURIComponent(x.name)}">Download</a>
+      <button class="danger" onclick="delOut('${esc(x.name)}')">✕</button></td></tr>` }).join('') + '</table>';
+}
+async function delOut(n) { if (confirm(`${n} löschen?`)) { await api('/api/outputs/' + encodeURIComponent(n), { method: 'DELETE' }); loadOutputs() } }
+
+// ---------------------------------------------------------------- Start
+const saved = store.get('form') || {};
+for (const [k, v] of Object.entries(saved)) { const el = $('#' + k); if (el) el.type === 'checkbox' ? el.checked = v : el.value = v }
+document.querySelectorAll('input:not([type=password]):not([type=file]):not([name=iso]), select').forEach(el => el.addEventListener('change', () => {
+  const f = {}; for (const k of ['username', 'computername', 'compression', 'edition', 'no_prompt', 'strict']) {
+    const e = $('#' + k); f[k] = e.type === 'checkbox' ? e.checked : e.value } store.set('form', f) }));
+Promise.all([loadStatus(), loadIsos(), loadProfiles(), loadSources(), loadOutputs(), resumeJob()]).catch(e => console.error(e));
+</script>
+</body>
+</html>

@@ -1,0 +1,451 @@
+"""Build-Pipeline: ISO entpacken → Edition wählen → Offline-Tweaks →
+Treiber/Tools laden & einsortieren → autounattend + Skripte → ISO bauen."""
+from __future__ import annotations
+
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import time
+import zipfile
+from xml.sax.saxutils import escape
+
+import yaml
+
+from . import settings, sources, tweaks
+from .sources import Item
+
+FAT32_LIMIT = 4_000_000_000
+
+
+class BuildError(RuntimeError):
+    pass
+
+
+# --------------------------------------------------------------- Helfer
+
+def run(cmd: list[str], log, cwd=None, quiet=False) -> str:
+    """Führt einen Befehl aus und streamt die Ausgabe ins Log."""
+    log("$ " + " ".join(str(c) for c in cmd))
+    p = subprocess.Popen([str(c) for c in cmd], cwd=cwd, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT)
+    out, buf, last = [], b"", 0.0
+    assert p.stdout
+    while True:
+        chunk = p.stdout.read(4096)
+        if not chunk:
+            break
+        buf += chunk
+        parts = re.split(rb"[\r\n]", buf)
+        buf = parts.pop()
+        for raw in parts:
+            line = raw.decode("utf-8", "replace").rstrip()
+            if not line:
+                continue
+            out.append(line)
+            # Fortschrittszeilen drosseln
+            if not quiet and (time.time() - last > 2 or "%" not in line):
+                log("  " + line)
+                last = time.time()
+    if buf:
+        out.append(buf.decode("utf-8", "replace"))
+    rc = p.wait()
+    if rc != 0:
+        tail = "\n".join(out[-15:])
+        raise BuildError(f"Befehl fehlgeschlagen (rc={rc}): {cmd[0]}\n{tail}")
+    return "\n".join(out)
+
+
+def ifind(base: pathlib.Path, rel: str) -> pathlib.Path | None:
+    """Pfad case-insensitiv auflösen (ISO-Inhalte haben wechselnde Schreibweise)."""
+    cur = base
+    for part in pathlib.PurePosixPath(rel).parts:
+        if not cur.is_dir():
+            return None
+        nxt = next((c for c in cur.iterdir() if c.name.lower() == part.lower()), None)
+        if nxt is None:
+            return None
+        cur = nxt
+    return cur
+
+
+def slug(s: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]+", "-", s).strip("-")[:40] or "pkg"
+
+
+def write_windows_text(src: pathlib.Path, dst: pathlib.Path, bom: bool = False):
+    """CRLF-Zeilenenden; PowerShell 5.1 braucht UTF-8 mit BOM für Umlaute."""
+    text = src.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\n", "\r\n")
+    dst.write_bytes((b"\xef\xbb\xbf" if bom else b"") + text.encode("utf-8" if bom else "ascii", "replace"))
+
+
+def infs_in(d: pathlib.Path) -> list[pathlib.Path]:
+    return [p for p in d.rglob("*") if p.is_file() and p.suffix.lower() == ".inf"]
+
+
+# --------------------------------------------------------------- WIM
+
+def list_editions(wim: pathlib.Path, log) -> list[dict]:
+    text = run(["wiminfo", wim], log, quiet=True)
+    eds, cur = [], {}
+    for line in text.splitlines():
+        m = re.match(r"^\s*([A-Za-z ]+?)\s*:\s*(.*)$", line)
+        if not m:
+            continue
+        k, v = m.group(1).strip(), m.group(2).strip()
+        if k == "Index":
+            if cur:
+                eds.append(cur)
+            cur = {"index": int(v)}
+        elif cur and k in ("Name", "Edition ID", "Display Name", "Architecture"):
+            cur[k] = v
+    if cur:
+        eds.append(cur)
+    return eds
+
+
+def pick_edition(eds: list[dict], wanted: str | None) -> dict:
+    if not eds:
+        raise BuildError("Keine Editionen in install.wim gefunden")
+    if wanted:
+        rx = re.compile(wanted, re.I)
+        for e in eds:
+            if rx.search(e.get("Name", "")) or rx.search(e.get("Edition ID", "")):
+                return e
+        raise BuildError(f"Keine Edition passt zu {wanted!r}: "
+                         + ", ".join(e.get("Name", "?") for e in eds))
+    def score(e):
+        n = e.get("Name", "").lower()
+        return (("iot" in n) * 4 + ("ltsc" in n) * 2 - ("subscription" in n) * 3)
+    return max(eds, key=score)
+
+
+def apply_offline_reg(wim: pathlib.Path, regs: dict[str, str], work: pathlib.Path, log):
+    hives = {"SYSTEM": "/Windows/System32/config/SYSTEM",
+             "SOFTWARE": "/Windows/System32/config/SOFTWARE"}
+    hd = work / "hives"
+    hd.mkdir(exist_ok=True)
+    for hive, text in regs.items():
+        src = hives[hive]
+        run(["wimextract", wim, "1", src, f"--dest-dir={hd}", "--no-acls"], log, quiet=True)
+        reg = hd / f"{hive}.reg"
+        reg.write_text(text, encoding="utf-8")
+        run(["hivexregedit", "--merge", "--prefix", f"HKEY_LOCAL_MACHINE\\{hive}",
+             hd / hive, reg], log)
+        run(["wimupdate", wim, "1", f"--command=add '{hd / hive}' '{src}'"], log)
+
+
+# --------------------------------------------------------------- Pakete
+
+def silent_args(exe: pathlib.Path, log) -> str | None:
+    """Erkennt gängige Installer-Typen und liefert passende Silent-Switches."""
+    if exe.suffix.lower() == ".msi":
+        return "/qn /norestart"
+    try:
+        subprocess.run(["innoextract", "-i", str(exe)], check=True,
+                       capture_output=True, timeout=60)
+        return "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-"
+    except Exception:  # noqa: BLE001
+        pass
+    with open(exe, "rb") as f:
+        head = f.read(8 << 20)
+    if b"Nullsoft" in head or b"NSIS" in head:
+        return "/S"
+    if b"InstallShield" in head:
+        return "/s /v\"/qn /norestart\""
+    if b"WiX Toolset" in head or b"WixBundle" in head:
+        return "/quiet /norestart"
+    return None
+
+
+def pick_installer(d: pathlib.Path) -> pathlib.Path | None:
+    files = [p for p in d.rglob("*") if p.is_file() and p.suffix.lower() in (".exe", ".msi")]
+    if not files:
+        return None
+    for pref in ("setup.exe", "installer.exe", "install.exe"):
+        for f in files:
+            if f.name.lower() == pref:
+                return f
+    return max(files, key=lambda p: p.stat().st_size)
+
+
+def unpack(path: pathlib.Path, dest: pathlib.Path, log):
+    dest.mkdir(parents=True, exist_ok=True)
+    if path.suffix.lower() in (".zip", ".7z", ".cab"):
+        run(["7z", "x", "-y", f"-o{dest}", path], log, quiet=True)
+    else:
+        shutil.copy2(path, dest / path.name)
+
+
+def stage_item(item: Item, path: pathlib.Path, work: pathlib.Path,
+               setup_dir: pathlib.Path, winpe_dir: pathlib.Path, log) -> dict:
+    """Sortiert ein heruntergeladenes Paket als Treiber, Installer oder winget-Datei ein."""
+    name = slug(f"{item.title}-{item.version}")
+    tmp = work / "pkg" / name
+    if tmp.exists():
+        shutil.rmtree(tmp)
+
+    if item.mode == "winget_bootstrap":
+        wd = setup_dir / "Winget"
+        wd.mkdir(parents=True, exist_ok=True)
+        if path.suffix.lower() == ".zip":
+            unpack(path, wd / "deps", log)
+        else:
+            shutil.copy2(path, wd / path.name)
+        return {"type": "winget", "title": item.title}
+
+    unpack(path, tmp, log)
+
+    if item.mode in ("auto", "driver"):
+        found = infs_in(tmp)
+        if not found:
+            # EXE-Pakete (z. B. Intel-Installer) sind oft 7z/Inno-Archive
+            for exe in [p for p in tmp.rglob("*.exe")]:
+                x = tmp / f"_x_{slug(exe.stem)}"
+                try:
+                    run(["7z", "x", "-y", f"-o{x}", exe], log, quiet=True)
+                except BuildError:
+                    try:
+                        run(["innoextract", "-s", "-d", x, exe], log, quiet=True)
+                    except BuildError:
+                        pass
+            found = infs_in(tmp)
+        if found:
+            target = setup_dir / "Drivers" / name
+            shutil.copytree(tmp, target)
+            if item.winpe:
+                shutil.copytree(tmp, winpe_dir / name)
+            log(f"  → Treiber: {item.title} ({len(found)} INF)")
+            return {"type": "driver", "title": item.title, "version": item.version,
+                    "path": f"Drivers\\{name}", "infs": len(found)}
+        if item.mode == "driver":
+            raise BuildError(f"{item.title}: keine .inf-Dateien gefunden")
+        # sonst: als Installer weiter (ohne die _x_-Extrakte)
+        for x in tmp.glob("_x_*"):
+            shutil.rmtree(x, ignore_errors=True)
+
+    exe = pick_installer(tmp)
+    if exe is None:
+        raise BuildError(f"{item.title}: weder Treiber noch Installer im Paket")
+    args = item.install_args if item.install_args is not None else silent_args(exe, log)
+    target = setup_dir / "Installers" / name
+    shutil.copytree(tmp, target)
+    rel = exe.relative_to(tmp).as_posix().replace("/", "\\")
+    log(f"  → Installer: {item.title} – "
+        + (f"silent mit '{args}'" if args is not None else "kein Silent-Switch bekannt → manuell"))
+    return {"type": "installer", "title": item.title, "version": item.version,
+            "path": f"Installers\\{name}\\{rel}", "args": args}
+
+
+# --------------------------------------------------------------- Unattend
+
+def render_unattend(opts: dict) -> str:
+    tpl = (settings.PAYLOAD / "autounattend.xml").read_text(encoding="utf-8")
+    user = opts.get("username") or "Gamer"
+    pw = opts.get("password") or ""
+    key = (opts.get("product_key") or "").strip()
+    pk = (f"<ProductKey><Key>{escape(key)}</Key><WillShowUI>OnError</WillShowUI></ProductKey>"
+          if key else "")
+    disk = ""
+    if opts.get("wipe_disk"):
+        disk = (settings.PAYLOAD / "diskconfig.xml").read_text(encoding="utf-8")
+    values = {
+        "LOCALE": escape(opts.get("locale") or "de-DE"),
+        "INPUT": escape(opts.get("input_locale") or "0407:00000407"),
+        "TIMEZONE": escape(opts.get("timezone") or "W. Europe Standard Time"),
+        "COMPUTERNAME": escape((opts.get("computername") or "CLAW")[:15]),
+        "USERNAME": escape(user),
+        "PASSWORD": escape(pw),
+        "PRODUCTKEY": pk,
+        "DISKCONFIG": disk,
+        "INSTALLTO": ("<InstallTo><DiskID>0</DiskID><PartitionID>3</PartitionID></InstallTo>"
+                      if opts.get("wipe_disk") else ""),
+    }
+    for k, v in values.items():
+        tpl = tpl.replace("{{" + k + "}}", v)
+    return tpl
+
+
+# --------------------------------------------------------------- Pipeline
+
+def build(job, opts: dict) -> pathlib.Path:
+    log = job.log
+    iso = settings.ISO_DIR / pathlib.Path(opts["iso"]).name
+    if not iso.is_file():
+        raise BuildError(f"ISO nicht gefunden: {iso.name}")
+    prof_cfg = yaml.safe_load(settings.PROFILES_FILE.read_text(encoding="utf-8"))
+    profile_id = opts.get("profile", "safe")
+    profile = prof_cfg["profiles"].get(profile_id)
+    if not profile:
+        raise BuildError(f"Unbekanntes Profil {profile_id}")
+    tw = opts.get("tweaks") or profile["tweaks"]
+    unknown = [t for t in tw if t not in tweaks.CATALOG]
+    if unknown:
+        raise BuildError(f"Unbekannte Tweaks: {unknown}")
+
+    free = shutil.disk_usage(settings.DATA).free
+    if free < 25e9:
+        log(f"! Achtung: nur {free / 1e9:.0f} GB frei, empfohlen sind ≥ 25 GB")
+
+    work = settings.WORK / job.id
+    media = work / "media"
+    media.mkdir(parents=True)
+
+    try:
+        # 1 ─ ISO entpacken
+        job.step("ISO entpacken")
+        run(["7z", "x", "-y", f"-o{media}", iso], log, quiet=True)
+        src_wim = ifind(media, "sources/install.wim") or ifind(media, "sources/install.esd")
+        if src_wim is None:
+            raise BuildError("sources/install.wim bzw. install.esd fehlt – ist das eine Windows-ISO?")
+
+        # 2 ─ Edition
+        job.step("Edition auswählen")
+        eds = list_editions(src_wim, log)
+        for e in eds:
+            log(f"  [{e['index']}] {e.get('Name')} ({e.get('Architecture', '?')})")
+        ed = pick_edition(eds, opts.get("edition"))
+        log(f"  → verwende Index {ed['index']}: {ed.get('Name')}")
+
+        tmp_wim = work / "install.wim"
+        job.step("Edition exportieren")
+        run(["wimexport", src_wim, str(ed["index"]), tmp_wim, "--compress=LZX"], log)
+        src_wim.unlink()
+
+        # 3 ─ Offline-Registry
+        regs = tweaks.offline_reg_for(tw)
+        if regs:
+            job.step("Offline-Registry anpassen")
+            apply_offline_reg(tmp_wim, regs, work, log)
+
+        # 4 ─ Treiber & Tools
+        job.step("Quellen prüfen")
+        cfg = sources.load_config()
+        resolved = sources.resolve_all(only_enabled=True)
+        setup_dir = media / "sources" / "$OEM$" / "$1" / "ClawSetup"
+        stage_dir = work / "stage"          # wird als payload.zip auf die ISO gepackt
+        winpe_dir = media / "$WinPEDriver$"
+        setup_dir.mkdir(parents=True)
+        stage_dir.mkdir()
+        winpe_dir.mkdir()
+        staged, failed = [], []
+        job.step("Treiber & Tools laden")
+        with sources._client() as c:
+            for src in cfg.get("sources", []):
+                if not src.get("enabled", True):
+                    continue
+                r = resolved.get(src["id"], {})
+                if not r.get("ok"):
+                    msg = f"{src['id']}: {r.get('error')}"
+                    log(f"! Quelle fehlgeschlagen – {msg}")
+                    failed.append(msg)
+                    continue
+                log(f"• {src.get('name', src['id'])}")
+                for d in r["items"]:
+                    item = Item(**d)
+                    try:
+                        path = sources.download(item, c, log)
+                        staged.append(stage_item(item, path, work, stage_dir, winpe_dir, log))
+                    except Exception as e:  # noqa: BLE001
+                        msg = f"{item.title}: {e}"
+                        log(f"! {msg}")
+                        failed.append(msg)
+        if failed and opts.get("strict"):
+            raise BuildError("Abbruch wegen fehlgeschlagener Quellen (strict):\n" + "\n".join(failed))
+        if not any(winpe_dir.iterdir()):
+            winpe_dir.rmdir()
+        # Als ZIP verpacken: umgeht Pfadlängen-/Namensgrenzen von ISO9660/Joliet.
+        # Windows entpackt es in SetupComplete mit dem eingebauten tar.exe.
+        job.step("Paket packen")
+        zpath = setup_dir / "payload.zip"
+        with zipfile.ZipFile(zpath, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
+            for f in sorted(stage_dir.rglob("*")):
+                if f.is_file():
+                    z.write(f, f.relative_to(stage_dir).as_posix())
+        shutil.rmtree(stage_dir)
+        log(f"  payload.zip: {zpath.stat().st_size / 1e9:.2f} GB")
+
+        # 5 ─ Skripte & Konfiguration
+        job.step("Setup-Skripte schreiben")
+        for f in ("setup-system.ps1", "setup-user.ps1"):
+            write_windows_text(settings.PAYLOAD / f, setup_dir / f, bom=True)
+        sc = media / "sources" / "$OEM$" / "$$" / "Setup" / "Scripts"
+        sc.mkdir(parents=True)
+        write_windows_text(settings.PAYLOAD / "SetupComplete.cmd", sc / "SetupComplete.cmd")
+        winget_ids = [p["id"] for p in cfg.get("winget_packages", []) or [] if p.get("enabled", True)]
+        conf = {
+            "profile": profile_id,
+            "tweaks": tw,
+            "drivers": [s for s in staged if s["type"] == "driver"],
+            "installers": [s for s in staged if s["type"] == "installer"],
+            "winget": winget_ids if any(s["type"] == "winget" for s in staged) else [],
+            "built": time.strftime("%Y-%m-%d %H:%M"),
+            "failed": failed,
+        }
+        (setup_dir / "config.json").write_text(json.dumps(conf, indent=2, ensure_ascii=False),
+                                               encoding="utf-8")
+        (media / "autounattend.xml").write_text(render_unattend(opts), encoding="utf-8")
+
+        # 6 ─ WIM final komprimieren
+        job.step("install.wim komprimieren")
+        comp = opts.get("compression", "esd")
+        if comp == "esd":
+            final = media / "sources" / "install.esd"
+            run(["wimexport", tmp_wim, "1", final, "--solid"], log)
+        else:
+            final = media / "sources" / "install.wim"
+            run(["wimexport", tmp_wim, "1", final, "--compress=LZX"], log)
+        tmp_wim.unlink()
+        if final.stat().st_size > FAT32_LIMIT:
+            log("  Datei > 4 GB → wird für FAT32-USB-Sticks gesplittet (install.swm)")
+            if final.suffix == ".esd":
+                wim = media / "sources" / "install.wim"
+                run(["wimexport", final, "1", wim, "--compress=LZX"], log)
+                final.unlink()
+                final = wim
+            run(["wimsplit", final, media / "sources" / "install.swm", "3800"], log)
+            final.unlink()
+        log(f"  Image: {sum(p.stat().st_size for p in (media / 'sources').glob('install.*')) / 1e9:.2f} GB")
+
+        # 7 ─ ISO bauen
+        job.step("ISO erstellen")
+        efi = (ifind(media, "efi/microsoft/boot/efisys_noprompt.bin")
+               if opts.get("no_prompt", True) else None) \
+            or ifind(media, "efi/microsoft/boot/efisys.bin")
+        bios = ifind(media, "boot/etfsboot.com")
+        if efi is None:
+            raise BuildError("efisys.bin fehlt – ISO nicht UEFI-bootfähig")
+        stamp = time.strftime("%Y%m%d-%H%M")
+        out = settings.OUT / f"clawlite-{profile_id}-{stamp}.iso"
+        cmd = ["xorriso", "-compliance", "joliet_long_paths:joliet_long_names",
+               "-as", "mkisofs", "-iso-level", "3", "-full-iso9660-filenames",
+               "-J", "-joliet-long", "-volid", "CLAWLITE"]
+        if bios:
+            cmd += ["-b", bios.relative_to(media).as_posix(), "-no-emul-boot",
+                    "-boot-load-size", "8", "-eltorito-alt-boot"]
+        cmd += ["-e", efi.relative_to(media).as_posix(), "-no-emul-boot",
+                "-o", out, media]
+        run(cmd, log)
+        (out.with_suffix(".json")).write_text(json.dumps({
+            **conf, "iso": iso.name, "edition": ed.get("Name"),
+            "fingerprint": sources.fingerprint(resolved, cfg),
+            "size": out.stat().st_size,
+        }, indent=2, ensure_ascii=False), encoding="utf-8")
+        log(f"✓ Fertig: {out.name} ({out.stat().st_size / 1e9:.2f} GB)")
+        if failed:
+            log(f"! {len(failed)} Paket(e) fehlen – siehe oben")
+        prune_outputs(log)
+        return out
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def prune_outputs(log):
+    if settings.KEEP_OUTPUTS <= 0:
+        return
+    isos = sorted(settings.OUT.glob("clawlite-*.iso"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for old in isos[settings.KEEP_OUTPUTS:]:
+        log(f"  alte ISO gelöscht: {old.name}")
+        old.unlink(missing_ok=True)
+        old.with_suffix(".json").unlink(missing_ok=True)
