@@ -1,11 +1,14 @@
 FROM python:3.12-slim-bookworm
 
 # wimlib (WIM bearbeiten), hivex (Registry offline), xorriso (ISO bauen),
-# 7z/innoextract/cabextract (Treiberpakete entpacken)
+# 7z/innoextract/cabextract (Treiberpakete entpacken),
+# qemu + samba (Windows-Updates per WinPE/DISM einbauen)
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       wimtools libwin-hivex-perl libhivex-bin xorriso p7zip-full innoextract cabextract ca-certificates \
- && rm -rf /var/lib/apt/lists/*
+      qemu-system-x86 qemu-utils seabios ipxe-qemu samba \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd -M -s /usr/sbin/nologin clawlite
 
 WORKDIR /srv
 COPY requirements.txt .

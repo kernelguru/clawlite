@@ -13,7 +13,7 @@ from xml.sax.saxutils import escape
 
 import yaml
 
-from . import settings, sources, tweaks
+from . import servicing, settings, sources, tweaks
 from .sources import Item
 
 FAT32_LIMIT = 4_000_000_000
@@ -238,9 +238,11 @@ def stage_item(item: Item, path: pathlib.Path, work: pathlib.Path,
             "path": f"Installers\\{name}\\{rel}", "args": args}
 
 
-def collect_packages(cfg, resolved, tw, c, work, stage_dir, winpe_dir, log):
-    """Lädt alle Pakete der aktiven Quellen und sortiert sie ein."""
-    staged, failed = [], []
+def collect_packages(cfg, resolved, tw, c, work, stage_dir, winpe_dir, log,
+                     want_updates: bool = True):
+    """Lädt alle Pakete der aktiven Quellen und sortiert sie ein.
+    Windows-Updates (mode=update) werden nur geladen und separat zurückgegeben."""
+    staged, failed, updates = [], [], []
     # Quellen mit "replaces" zuerst: gelingen sie, entfällt das ersetzte Paket,
     # sonst bleibt es als Rückfall drin (z. B. Intel-WLAN statt Killer-Suite).
     srcs = sorted(cfg.get("sources", []), key=lambda s: 0 if s.get("replaces") else 1)
@@ -265,6 +267,18 @@ def collect_packages(cfg, resolved, tw, c, work, stage_dir, winpe_dir, log):
             if item.title in skip:
                 log(f"  – übersprungen: {item.title}")
                 continue
+            if item.mode == "update":
+                if not want_updates:
+                    continue
+                try:
+                    path = sources.download(item, c, log)
+                    updates.append({"kind": item.category, "title": item.title,
+                                    "name": path.name, "path": path, "version": item.version})
+                except Exception as e:  # noqa: BLE001
+                    ok = False
+                    failed.append(f"{item.title}: {e}")
+                    log(f"! {item.title}: {e}")
+                continue
             try:
                 path = sources.download(item, c, log)
                 staged.append(stage_item(item, path, work, stage_dir, winpe_dir, log))
@@ -280,7 +294,7 @@ def collect_packages(cfg, resolved, tw, c, work, stage_dir, winpe_dir, log):
             log(f"  ersetzt: {rep}")
         elif src.get("replaces"):
             log(f"  Rückfall: {src['replaces']} wird stattdessen verwendet")
-    return staged, failed
+    return staged, failed, updates
 
 
 # --------------------------------------------------------------- Unattend
@@ -330,8 +344,9 @@ def build(job, opts: dict) -> pathlib.Path:
         raise BuildError(f"Unbekannte Tweaks: {unknown}")
 
     free = shutil.disk_usage(settings.DATA).free
-    if free < 25e9:
-        log(f"! Achtung: nur {free / 1e9:.0f} GB frei, empfohlen sind ≥ 25 GB")
+    need = 60e9 if opts.get("integrate_updates", True) else 25e9
+    if free < need:
+        log(f"! Achtung: nur {free / 1e9:.0f} GB frei, empfohlen sind ≥ {need / 1e9:.0f} GB")
 
     work = settings.WORK / job.id
     media = work / "media"
@@ -358,12 +373,6 @@ def build(job, opts: dict) -> pathlib.Path:
         run(["wimexport", src_wim, str(ed["index"]), tmp_wim, "--compress=LZX"], log)
         src_wim.unlink()
 
-        # 3 ─ Offline-Registry
-        regs = tweaks.offline_reg_for(tw)
-        if regs:
-            job.step("Offline-Registry anpassen")
-            apply_offline_reg(tmp_wim, regs, work, log)
-
         # 4 ─ Treiber & Tools
         job.step("Quellen prüfen")
         cfg = sources.load_config()
@@ -376,7 +385,33 @@ def build(job, opts: dict) -> pathlib.Path:
         winpe_dir.mkdir()
         job.step("Treiber & Tools laden")
         with sources._client() as c:
-            staged, failed = collect_packages(cfg, resolved, tw, c, work, stage_dir, winpe_dir, log)
+            staged, failed, updates = collect_packages(
+                cfg, resolved, tw, c, work, stage_dir, winpe_dir, log,
+                want_updates=bool(opts.get("integrate_updates", True)))
+        # Windows-Updates per QEMU/WinPE fest einbauen
+        integrated = []
+        if updates:
+            job.step("Windows-Updates einbauen (QEMU/WinPE)")
+            try:
+                servicing.integrate(tmp_wim, media, updates, work, log,
+                                    reset_base=opts.get("reset_base", True))
+                integrated = sorted({f"{u['title']}" for u in updates
+                                     if not u["title"].startswith("Voraussetzung")})
+            except Exception as e:  # noqa: BLE001
+                msg = f"Update-Integration: {e}"
+                log(f"! {msg} – Image bleibt ohne Updates")
+                failed.append(msg)
+                if not tmp_wim.exists():
+                    raise
+        elif opts.get("integrate_updates", True):
+            log("  (keine Windows-Updates gefunden/aktiviert)")
+
+        # 4b ─ Offline-Registry
+        regs = tweaks.offline_reg_for(tw)
+        if regs:
+            job.step("Offline-Registry anpassen")
+            apply_offline_reg(tmp_wim, regs, work, log)
+
         if failed and opts.get("strict"):
             raise BuildError("Abbruch wegen fehlgeschlagener Quellen (strict):\n" + "\n".join(failed))
         if not any(winpe_dir.iterdir()):
@@ -408,6 +443,7 @@ def build(job, opts: dict) -> pathlib.Path:
             "winget": winget_ids if any(s["type"] == "winget" for s in staged) else [],
             "built": time.strftime("%Y-%m-%d %H:%M"),
             "failed": failed,
+            "updates": integrated,
         }
         (setup_dir / "config.json").write_text(json.dumps(conf, indent=2, ensure_ascii=False),
                                                encoding="utf-8")

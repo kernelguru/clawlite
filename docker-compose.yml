@@ -4,10 +4,13 @@ services:
     # build: .            # alternativ lokal bauen
     container_name: clawlite
     restart: unless-stopped
+    # KVM für die Update-Integration (ohne KVM: Zeile auskommentieren – dann sehr langsam)
+    devices:
+      - /dev/kvm:/dev/kvm
     ports:
       - "8080:8080"
     volumes:
-      - ./data:/data      # ISOs, Cache, fertige Builds – mind. 30 GB frei
+      - ./data:/data      # ISOs, Cache, fertige Builds – mind. 30 GB frei (mit Updates ~60 GB)
     environment:
       - TZ=Europe/Berlin
       - AUTO_CHECK_HOURS=24   # täglich nach neuen Treibern schauen (0 = aus)

@@ -51,4 +51,4 @@ jobs:
         if: github.event_name != 'pull_request'
         run: |
           docker run --rm --entrypoint sh ghcr.io/${{ github.repository }}:sha-${GITHUB_SHA::7} -c \
-            'wimlib-imagex --version | head -1 && command -v hivexregedit && xorriso -version | head -1 && 7z | head -2 && python -c "import app.main"'
+            'wimlib-imagex --version | head -1 && command -v hivexregedit && xorriso -version | head -1 && 7z | head -2 && qemu-system-x86_64 --version | head -1 && smbd --version && id clawlite && python -c "import app.main"'

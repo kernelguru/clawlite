@@ -115,6 +115,8 @@
     <label class="f">Edition (Regex, leer = automatisch IoT LTSC)<input type="text" id="edition" placeholder="IoT Enterprise LTSC"></label>
   </div>
   <div class="row" style="margin-top:12px">
+    <label class="row muted"><input type="checkbox" id="integrate_updates" checked> Windows-Updates fest einbauen</label>
+    <label class="row muted"><input type="checkbox" id="reset_base" checked> Komponenten bereinigen (/ResetBase – kleiner, Updates nicht deinstallierbar)</label>
     <label class="row muted"><input type="checkbox" id="no_prompt" checked> Kein „Press any key“ beim Booten</label>
     <label class="row muted"><input type="checkbox" id="strict"> Abbrechen, wenn eine Quelle fehlt</label>
     <label class="row bad"><input type="checkbox" id="wipe_disk"> Datenträger 0 automatisch löschen</label>
@@ -177,6 +179,7 @@ async function loadStatus() {
   const s = await api('/api/status');
   const missing = Object.entries(s.tools).filter(([, v]) => !v).map(([k]) => k);
   $('#status').innerHTML = (missing.length ? `<span class="bad">fehlt: ${missing.join(', ')}</span> · ` : '')
+    + (s.kvm ? '<span class="ok">KVM</span> · ' : '<span class="warn" title="Update-Integration läuft ohne KVM sehr langsam">kein KVM</span> · ')
     + `${s.free_gb} GB frei` + (s.auto_check_hours ? ` · Auto-Check ${s.auto_check_hours} h` + (s.auto_build ? ' + Build' : '') : '');
 }
 
@@ -291,7 +294,7 @@ async function startBuild() {
   if (state.tweaks.includes('defender_off') && !confirm('Defender wird komplett deaktiviert. Fortfahren?')) return;
   const opts = { iso: state.iso, profile: state.profile, tweaks: state.tweaks };
   for (const k of ['username', 'password', 'computername', 'product_key', 'compression', 'edition']) opts[k] = $('#' + k).value.trim();
-  for (const k of ['no_prompt', 'strict', 'wipe_disk']) opts[k] = $('#' + k).checked;
+  for (const k of ['no_prompt', 'strict', 'wipe_disk', 'integrate_updates', 'reset_base']) opts[k] = $('#' + k).checked;
   try { const r = await api('/api/builds', { method: 'POST', body: JSON.stringify(opts), headers: { 'content-type': 'application/json' } });
         job = r.id; since = 0; $('#log').innerHTML = ''; poll() }
   catch (e) { alert(e.message) }
@@ -327,7 +330,7 @@ async function loadOutputs() {
     const drv = (m.drivers || []).length, inst = (m.installers || []).length;
     const man = (m.installers || []).filter(i => i.args == null).length;
     return `<tr><td><div class="mono">${esc(x.name)}</div>
-      <div class="muted">${gb(x.size)} · ${esc(m.edition || '')} · ${drv} Treiber · ${inst} Installer${man ? ` (${man} manuell)` : ''}
+      <div class="muted">${gb(x.size)} · ${esc(m.edition || '')} · ${drv} Treiber · ${inst} Installer${(m.updates || []).length ? ` · Updates: ${m.updates.map(u => (u.match(/KB\d+/) || [u])[0]).map(esc).join(', ')}` : ''}${man ? ` (${man} manuell)` : ''}
       ${(m.failed || []).length ? ` · <span class="bad">${m.failed.length} fehlgeschlagen</span>` : ''}</div></td>
       <td style="text-align:right;white-space:nowrap"><a class="btn" href="/api/outputs/${encodeURIComponent(x.name)}">Download</a>
       <button class="danger" onclick="delOut('${esc(x.name)}')">✕</button></td></tr>` }).join('') + '</table>';
@@ -338,7 +341,7 @@ async function delOut(n) { if (confirm(`${n} löschen?`)) { await api('/api/outp
 const saved = store.get('form') || {};
 for (const [k, v] of Object.entries(saved)) { const el = $('#' + k); if (el) el.type === 'checkbox' ? el.checked = v : el.value = v }
 document.querySelectorAll('input:not([type=password]):not([type=file]):not([name=iso]), select').forEach(el => el.addEventListener('change', () => {
-  const f = {}; for (const k of ['username', 'computername', 'compression', 'edition', 'no_prompt', 'strict']) {
+  const f = {}; for (const k of ['username', 'computername', 'compression', 'edition', 'no_prompt', 'strict', 'integrate_updates', 'reset_base']) {
     const e = $('#' + k); f[k] = e.type === 'checkbox' ? e.checked : e.value } store.set('form', f) }));
 Promise.all([loadStatus(), loadIsos(), pollDownloads(), loadProfiles(), loadSources(), loadOutputs(), resumeJob()]).catch(e => console.error(e));
 </script>

@@ -11,13 +11,14 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import isofetch, jobs, settings, sources, tweaks
+from . import isofetch, jobs, servicing, settings, sources, tweaks
 
 settings.init()
 app = FastAPI(title="clawlite")
 threading.Thread(target=jobs.scheduler, daemon=True).start()
 
-TOOLS = ["7z", "wimlib-imagex", "hivexregedit", "xorriso", "innoextract"]
+TOOLS = ["7z", "wimlib-imagex", "hivexregedit", "xorriso", "innoextract",
+         "qemu-system-x86_64", "smbd"]
 
 
 def _safe(dirp: pathlib.Path, name: str) -> pathlib.Path:
@@ -39,6 +40,7 @@ def status():
         "tools": {t: bool(shutil.which(t)) for t in TOOLS},
         "free_gb": round(du.free / 1e9, 1),
         "busy": jobs.busy(),
+        "kvm": servicing.kvm_available(),
         "auto_check_hours": settings.AUTO_CHECK_HOURS,
         "auto_build": settings.AUTO_BUILD,
     }

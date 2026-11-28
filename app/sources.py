@@ -204,7 +204,69 @@ def resolve_url(src: dict, c: httpx.Client) -> list[Item]:
                  winpe=bool(src.get("winpe")))]
 
 
+CATALOG = "https://www.catalog.update.microsoft.com"
+
+
+def _catalog_search(c: httpx.Client, query: str) -> list[dict]:
+    r = c.get(f"{CATALOG}/Search.aspx", params={"q": query})
+    r.raise_for_status()
+    html = r.text
+    rows = []
+    for m in re.finditer(r'<tr id="([0-9a-fA-F-]{36})_R\d+"(.*?)</tr>', html, re.S):
+        uid, row = m.group(1), m.group(2)
+        t = re.search(r'id="[0-9a-fA-F-]{36}_link"[^>]*>(.*?)</a>', row, re.S)
+        d = re.search(r"(\d{1,2})/(\d{1,2})/(\d{4})", row)
+        if not t:
+            continue
+        title = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", t.group(1))).strip()
+        date = f"{d.group(3)}-{int(d.group(1)):02d}-{int(d.group(2)):02d}" if d else ""
+        rows.append({"id": uid, "title": title, "date": date})
+    if not rows and "No results found" not in html:
+        raise RuntimeError("Catalog-Antwort nicht lesbar (Seitenaufbau geändert?)")
+    return rows
+
+
+def _catalog_files(c: httpx.Client, uid: str) -> list[str]:
+    payload = json.dumps([{"size": 0, "languages": "", "uidInfo": uid, "updateID": uid}])
+    r = c.post(f"{CATALOG}/DownloadDialog.aspx", data={"updateIDs": payload})
+    r.raise_for_status()
+    urls = re.findall(r"downloadInformation\[\d+\]\.files\[\d+\]\.url\s*=\s*'([^']+)'", r.text)
+    if not urls:
+        raise RuntimeError("Keine Download-Links im Catalog-Dialog gefunden")
+    return list(dict.fromkeys(urls))
+
+
+def resolve_catalog(src: dict, c: httpx.Client) -> list[Item]:
+    """Neuestes passendes Update aus dem Microsoft Update Catalog (inkl. Checkpoint-MSUs)."""
+    include = [re.compile(p, re.I) for p in src.get("include", [])]
+    exclude = [re.compile(p, re.I) for p in src.get("exclude", [])]
+    rows = [r for r in _catalog_search(c, src["query"])
+            if all(p.search(r["title"]) for p in include)
+            and not any(p.search(r["title"]) for p in exclude)]
+    if not rows:
+        raise RuntimeError("Kein passendes Update im Catalog gefunden")
+    best = max(rows, key=lambda r: (r["date"], r["title"]))
+    kb = re.search(r"KB\d+", best["title"])
+    items = []
+    for url in _catalog_files(c, best["id"]):
+        name = url.rsplit("/", 1)[-1]
+        if not name.lower().endswith((".msu", ".cab")):
+            continue
+        m = re.search(r"_([0-9a-f]{40})\.", name)  # Catalog-Dateinamen enthalten SHA-1
+        items.append(Item(
+            source_id=src["id"], title=best["title"] if kb and kb.group(0).lower() in name.lower()
+            else f"Voraussetzung für {kb.group(0) if kb else best['title']}: {name}",
+            version=kb.group(0) if kb else best["date"], url=url, filename=name,
+            category=src.get("kind", "update"), release=best["date"], mode="update",
+            install_args=("sha1:" + m.group(1)) if m else None,
+        ))
+    if not items:
+        raise RuntimeError(f"{best['title']}: keine .msu-Dateien")
+    return items
+
+
 RESOLVERS = {
+    "ms_catalog": resolve_catalog,
     "msi_api": resolve_msi,
     "github_release": resolve_github,
     "intel_scrape": resolve_intel,
@@ -295,6 +357,15 @@ def download(item: Item, c: httpx.Client, log) -> pathlib.Path:
                 if done >= next_mark:
                     log(f"    … {done / 1e6:.0f} MB")
                     next_mark += 100_000_000
+    if item.mode == "update" and (item.install_args or "").startswith("sha1:"):
+        h = hashlib.sha1()
+        with open(tmp, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        if h.hexdigest() != item.install_args[5:]:
+            tmp.unlink(missing_ok=True)
+            raise RuntimeError(f"SHA-1 stimmt nicht für {item.filename}")
+        log("    SHA-1 ok")
     if item.sha256:
         got = _sha256(tmp)
         if got != item.sha256:

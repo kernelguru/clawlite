@@ -19,8 +19,13 @@ die automatisch frisch aus dem Netz geladen werden.
 4. Pakete einsortieren: Enthält ein Paket `.inf`-Dateien, wird es per `pnputil` installiert,
    sonst als Installer (Silent-Switch wird erkannt: MSI, Inno, NSIS, InstallShield, WiX).
    Unbekannte Installer landen im Desktop-Ordner „Claw – manuell installieren“.
-5. `autounattend.xml` (lokales Konto, kein MS-Konto, deutsch) + Setup-Skripte.
-6. Image als ESD/LZMS komprimieren, ISO mit UEFI-Boot bauen (ohne „Press any key“).
+5. **Windows-Updates fest einbauen:** neuestes kumulatives Update (inkl. Checkpoint-MSUs)
+   und .NET-Update aus dem Microsoft Update Catalog laden (SHA-1-geprüft). Der Container
+   bootet dafür das WinPE aus der ISO selbst in **QEMU**, stellt die Dateien per Samba
+   bereit und lässt **echtes DISM** die Updates einspielen und aufräumen (`/ResetBase`).
+   Keine Windows-VM, keine Zusatzlizenz. Schlägt das fehl, wird ohne Updates weitergebaut.
+6. `autounattend.xml` (lokales Konto, kein MS-Konto, deutsch) + Setup-Skripte.
+7. Image als ESD/LZMS komprimieren, ISO mit UEFI-Boot bauen (ohne „Press any key“).
 
 **Bei der Installation:** `SetupComplete.cmd` (SYSTEM) installiert die Treiber und
 setzt die System-Tweaks. Beim **ersten Login** wartet `setup-user.ps1` auf WLAN,
@@ -55,7 +60,25 @@ Der Container braucht **keine** Privilegien, kein Loop-Device und kein FUSE – 
 pct set 123 -features nesting=1,keyctl=1
 ```
 
-Plattenplatz: ca. **30 GB** frei unter `/data` (ISO ~5 GB, Cache ~2 GB, Build ~15 GB temporär).
+Plattenplatz: ca. **30 GB** frei unter `/data`, mit Update-Integration ca. **60 GB**.
+RAM für den LXC: mind. **6 GB** (QEMU nutzt 4 GB).
+
+### KVM für die Update-Integration
+
+Ohne KVM emuliert QEMU die CPU – das dauert dann Stunden statt 20–40 Minuten.
+
+```bash
+# /etc/pve/lxc/<CT-ID>.conf
+lxc.cgroup2.devices.allow: c 10:232 rwm
+lxc.mount.entry: /dev/kvm dev/kvm none bind,optional,create=file
+
+# nur bei unprivilegiertem LXC: /dev/kvm für alle freigeben (Proxmox-Host)
+echo 'KERNEL=="kvm", MODE="0666"' > /etc/udev/rules.d/99-kvm.rules
+udevadm control --reload && udevadm trigger --name-match=kvm
+```
+
+Danach den LXC neu starten. Oben rechts in der Oberfläche steht dann **KVM**. Ohne
+`/dev/kvm` im LXC die Zeile `devices:` in der `docker-compose.yml` auskommentieren.
 
 ```bash
 git clone https://github.com/kernelguru/clawlite && cd clawlite

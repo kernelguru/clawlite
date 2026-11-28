@@ -1,0 +1,268 @@
+"""Windows-Updates fest in die install.wim einbauen – mit echtem DISM.
+
+Ablauf:
+  1. Aus der boot.wim der ISO (Index 1 = Windows PE) ein Mini-Boot-ISO bauen,
+     das statt Setup unser Skript run.cmd startet (winpeshl.ini).
+  2. Im Container einen Samba-Server auf 127.0.0.1:445 starten. QEMU-User-Networking
+     leitet 10.0.2.2 an die Loopback-Adresse des Containers weiter.
+  3. QEMU bootet WinPE (mit KVM, falls /dev/kvm da ist) mit einer leeren Arbeitsplatte.
+     WinPE formatiert sie, kopiert install.wim + Updates vom Share, spielt die Updates
+     per DISM ein, räumt auf (/ResetBase), exportiert und legt out.wim auf den Share.
+  4. Container übernimmt out.wim.
+"""
+from __future__ import annotations
+
+import os
+import pathlib
+import secrets
+import shutil
+import subprocess
+import time
+
+from . import builder
+
+SMB_USER = "clawlite"
+
+
+def kvm_available() -> bool:
+    return os.path.exists("/dev/kvm") and os.access("/dev/kvm", os.R_OK | os.W_OK)
+
+
+def tools_missing() -> list[str]:
+    return [t for t in ("qemu-system-x86_64", "qemu-img", "smbd", "smbpasswd")
+            if not shutil.which(t)]
+
+
+def _crlf(text: str) -> bytes:
+    return text.replace("\r\n", "\n").replace("\n", "\r\n").encode("ascii")
+
+
+def _run_cmd(password: str, lcu: list[str], extra: list[str], reset_base: bool) -> str:
+    lines = [
+        "@echo off",
+        "setlocal",
+        "wpeinit",
+        "wpeutil DisableFirewall >nul 2>&1",
+        # Netzwerk abwarten: net use wiederholen (Ping auf 10.0.2.2 klappt mit QEMU-User-Net nicht)
+        "set n=0",
+        ":waitnet",
+        "set /a n+=1",
+        f"net use Z: \\\\10.0.2.2\\work {password} /user:{SMB_USER} /persistent:no >nul 2>&1 && goto net",
+        "if %n% geq 40 goto bye",
+        "ping -n 6 127.0.0.1 >nul",
+        "goto waitnet",
+        ":net",
+        "set L=Z:\\log.txt",
+        "echo [clawlite] WinPE gestartet >> %L%",
+        "(echo select disk 0& echo clean& echo create partition primary& echo format fs=ntfs quick label=work& echo assign letter=W) > X:\\dp.txt",
+        "diskpart /s X:\\dp.txt >> %L% 2>&1 || goto fail",
+        "mkdir W:\\mount W:\\scratch W:\\updates",
+        "echo [clawlite] kopiere install.wim und Updates >> %L%",
+        "copy /y Z:\\install.wim W:\\install.wim >> %L% 2>&1 || goto fail",
+        "copy /y Z:\\updates\\*.* W:\\updates\\ >> %L% 2>&1 || goto fail",
+        "echo [clawlite] Image einhaengen >> %L%",
+        "dism /English /Mount-Image /ImageFile:W:\\install.wim /Index:1 /MountDir:W:\\mount /ScratchDir:W:\\scratch >> %L% 2>&1 || goto fail",
+    ]
+    # Bei Checkpoint-Updates genügt das neueste LCU-MSU; DISM nimmt die übrigen
+    # MSUs aus demselben Ordner automatisch als Voraussetzung mit.
+    for name in lcu + extra:
+        lines += [
+            f"echo [clawlite] Update: {name} >> %L%",
+            f"dism /English /Image:W:\\mount /Add-Package /PackagePath:W:\\updates\\{name} /ScratchDir:W:\\scratch >> %L% 2>&1 || goto fail",
+        ]
+    if reset_base:
+        lines += [
+            "echo [clawlite] Komponentenbereinigung (ResetBase) >> %L%",
+            "dism /English /Image:W:\\mount /Cleanup-Image /StartComponentCleanup /ResetBase /ScratchDir:W:\\scratch >> %L% 2>&1",
+        ]
+    lines += [
+        "echo [clawlite] Image speichern >> %L%",
+        "dism /English /Unmount-Image /MountDir:W:\\mount /Commit /ScratchDir:W:\\scratch >> %L% 2>&1 || goto fail",
+        "echo [clawlite] Image exportieren >> %L%",
+        "dism /English /Export-Image /SourceImageFile:W:\\install.wim /SourceIndex:1 /DestinationImageFile:W:\\out.wim /Compress:max >> %L% 2>&1 || goto fail",
+        "echo [clawlite] zurueckkopieren >> %L%",
+        "copy /y W:\\out.wim Z:\\out.wim >> %L% 2>&1 || goto fail",
+        "echo OK> Z:\\done.txt",
+        "goto bye",
+        ":fail",
+        "echo [clawlite] FEHLER - Abbruch >> %L%",
+        "dism /English /Unmount-Image /MountDir:W:\\mount /Discard >nul 2>&1",
+        "echo FAIL> Z:\\done.txt",
+        ":bye",
+        "net use Z: /delete /y >nul 2>&1",
+        "wpeutil shutdown",
+    ]
+    return "\r\n".join(lines) + "\r\n"
+
+
+WINPESHL = "[LaunchApps]\r\n%WINDIR%\\System32\\cmd.exe, /c X:\\clawlite\\run.cmd\r\n"
+
+
+def _smb_conf(base: pathlib.Path, share: pathlib.Path) -> pathlib.Path:
+    st = base / "samba"
+    for d in ("private", "lock", "state", "cache", "pid", "log"):
+        (st / d).mkdir(parents=True, exist_ok=True)
+    conf = st / "smb.conf"
+    conf.write_text(f"""[global]
+  workgroup = WORKGROUP
+  server role = standalone server
+  interfaces = lo
+  bind interfaces only = yes
+  smb ports = 445
+  disable netbios = yes
+  server min protocol = SMB2_10
+  map to guest = never
+  passdb backend = tdbsam:{st / 'private' / 'passdb.tdb'}
+  private dir = {st / 'private'}
+  lock directory = {st / 'lock'}
+  state directory = {st / 'state'}
+  cache directory = {st / 'cache'}
+  pid directory = {st / 'pid'}
+  log file = {st / 'log' / 'smbd.log'}
+  max log size = 1000
+  load printers = no
+  printing = bsd
+  printcap name = /dev/null
+  disable spoolss = yes
+
+[work]
+  path = {share}
+  read only = no
+  valid users = {SMB_USER}
+  force user = root
+""")
+    return conf
+
+
+def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
+              work: pathlib.Path, log, reset_base: bool = True,
+              memory_mb: int = 4096) -> bool:
+    """Baut die Updates in `wim` ein. Gibt True zurück, wenn wim ersetzt wurde."""
+    missing = tools_missing()
+    if missing:
+        raise builder.BuildError(f"Für die Update-Integration fehlt: {', '.join(missing)}")
+    boot_wim = builder.ifind(media, "sources/boot.wim")
+    etfs = builder.ifind(media, "boot/etfsboot.com")
+    if not boot_wim or not etfs:
+        raise builder.BuildError("boot.wim oder etfsboot.com fehlt in der ISO")
+
+    lcu = [u for u in updates if u["kind"] == "lcu"]
+    extra = [u for u in updates if u["kind"] != "lcu"]
+    # Haupt-MSU = Datei, deren Name die KB-Nummer des Titels enthält
+    lcu_main = [u["name"] for u in lcu if not u["title"].startswith("Voraussetzung")]
+    extra_main = [u["name"] for u in extra if not u["title"].startswith("Voraussetzung")]
+
+    sv = work / "servicing"
+    share = sv / "share"
+    (share / "updates").mkdir(parents=True)
+    pe = sv / "pe"
+    password = secrets.token_hex(12)
+
+    # 1 ─ WinPE-Boot-ISO
+    log("  WinPE vorbereiten")
+    for rel in ("bootmgr", "boot"):
+        src = builder.ifind(media, rel)
+        if src is None:
+            raise builder.BuildError(f"{rel} fehlt in der ISO")
+        (shutil.copytree if src.is_dir() else shutil.copy2)(src, pe / src.name)
+    (pe / "sources").mkdir()
+    pe_wim = pe / "sources" / "boot.wim"
+    builder.run(["wimexport", boot_wim, "1", pe_wim, "--boot"], log, quiet=True)
+    (sv / "run.cmd").write_bytes(_run_cmd(password, lcu_main, extra_main, reset_base).encode("ascii"))
+    (sv / "winpeshl.ini").write_bytes(WINPESHL.encode("ascii"))
+    builder.run(["wimupdate", pe_wim, "1",
+                 f"--command=add '{sv / 'run.cmd'}' '/clawlite/run.cmd'"], log, quiet=True)
+    builder.run(["wimupdate", pe_wim, "1",
+                 f"--command=add '{sv / 'winpeshl.ini'}' '/Windows/System32/winpeshl.ini'"], log, quiet=True)
+    pe_iso = sv / "winpe.iso"
+    builder.run(["xorriso", "-as", "mkisofs", "-iso-level", "3", "-J", "-joliet-long",
+                 "-volid", "CLAWPE", "-b", etfs.relative_to(media).as_posix(),
+                 "-no-emul-boot", "-boot-load-size", "8", "-o", pe_iso, pe], log, quiet=True)
+    shutil.rmtree(pe)
+
+    # 2 ─ Dateien auf den Share
+    log("  Dateien für WinPE bereitstellen")
+    try:
+        os.link(wim, share / "install.wim")   # gleiche Platte → kein Kopieren
+    except OSError:
+        shutil.copy2(wim, share / "install.wim")
+    for u in updates:
+        dst = share / "updates" / u["name"]
+        try:
+            os.link(u["path"], dst)
+        except OSError:
+            shutil.copy2(u["path"], dst)
+
+    disk = sv / "work.qcow2"
+    builder.run(["qemu-img", "create", "-f", "qcow2", disk, "80G"], log, quiet=True)
+
+    # 3 ─ Samba
+    conf = _smb_conf(sv, share)
+    subprocess.run(["smbpasswd", "-c", str(conf), "-s", "-a", SMB_USER],
+                   input=f"{password}\n{password}\n", text=True, check=True,
+                   capture_output=True)
+    smbd = subprocess.Popen(["smbd", "--foreground", "--no-process-group", "-s", str(conf)],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+    time.sleep(2)
+    if smbd.poll() is not None:
+        raise builder.BuildError("smbd konnte nicht starten (Port 445 belegt?) – "
+                                 f"siehe {sv / 'samba' / 'log' / 'smbd.log'}")
+
+    # 4 ─ QEMU
+    kvm = kvm_available()
+    cpus = max(2, min(8, (os.cpu_count() or 4)))
+    cmd = ["qemu-system-x86_64", "-machine", "pc,accel=" + ("kvm" if kvm else "tcg"),
+           "-cpu", "host" if kvm else "max", "-smp", str(cpus), "-m", str(memory_mb),
+           "-drive", f"file={disk},format=qcow2,if=ide,index=0,cache=unsafe",
+           "-drive", f"file={pe_iso},media=cdrom,if=ide,index=2,readonly=on",
+           "-boot", "d", "-netdev", "user,id=n0", "-device", "e1000,netdev=n0",
+           "-display", "none", "-vga", "std", "-no-reboot", "-monitor", "none",
+           "-serial", "none"]
+    timeout = (4 if kvm else 30) * 3600
+    log(f"  QEMU startet ({'KVM' if kvm else 'ohne KVM – sehr langsam!'}, {cpus} CPUs, {memory_mb} MB)")
+    logf = share / "log.txt"
+    pos, t0 = 0, time.time()
+    q = subprocess.Popen([str(c) for c in cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    try:
+        last_progress = 0.0
+        while q.poll() is None:
+            time.sleep(3)
+            if time.time() - t0 > timeout:
+                q.kill()
+                raise builder.BuildError("Zeitüberschreitung bei der Update-Integration")
+            if logf.exists():
+                data = logf.read_bytes()
+                if len(data) > pos:
+                    chunk, pos = data[pos:], len(data)
+                    for raw in chunk.replace(b"\r", b"\n").split(b"\n"):
+                        line = raw.decode("cp437", "replace").strip()
+                        if not line:
+                            continue
+                        if "%" in line and line.startswith("["):  # DISM-Fortschrittsbalken
+                            if time.time() - last_progress < 15:
+                                continue
+                            last_progress = time.time()
+                        log("  │ " + line)
+        out = (q.stdout.read() or b"").decode("utf-8", "replace").strip() if q.stdout else ""
+        if out:
+            log("  qemu: " + out[-500:])
+    finally:
+        if q.poll() is None:
+            q.kill()
+        smbd.terminate()
+        try:
+            smbd.wait(10)
+        except subprocess.TimeoutExpired:
+            smbd.kill()
+
+    done = (share / "done.txt").read_text(errors="replace").strip() if (share / "done.txt").exists() else ""
+    if done != "OK" or not (share / "out.wim").exists():
+        raise builder.BuildError("Update-Integration fehlgeschlagen" +
+                                 ("" if done else " (WinPE hat sich nicht gemeldet – Netzwerk/SMB?)"))
+    mins = (time.time() - t0) / 60
+    (share / "install.wim").unlink(missing_ok=True)
+    wim.unlink()
+    shutil.move(share / "out.wim", wim)
+    shutil.rmtree(sv, ignore_errors=True)
+    log(f"  ✓ Updates eingebaut ({mins:.0f} min)")
+    return True

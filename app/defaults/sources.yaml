@@ -7,6 +7,7 @@
 #   github_release – neuestes GitHub-Release, Assets per Regex
 #   intel_scrape   – Intel-Downloadseite nach Link durchsuchen (experimentell)
 #   url            – feste URL
+#   ms_catalog     – Microsoft Update Catalog (Windows-/.NET-Updates)
 #
 # replaces: [Titel]  – ersetzt Pakete anderer Quellen, aber nur wenn diese
 #                      Quelle erfolgreich war (sonst Rückfall auf das Original)
@@ -81,6 +82,25 @@ sources:
       - '\.msixbundle$'
       - '^DesktopAppInstaller_Dependencies\.zip$'
       - 'License1\.xml$'
+
+  # Windows-Updates – werden per QEMU/WinPE fest in die install.wim eingebaut
+  - id: win-lcu
+    name: Windows-Update kumulativ (24H2 = LTSC 2024)
+    type: ms_catalog
+    enabled: true
+    kind: lcu
+    query: Cumulative Update for Windows 11 Version 24H2 for x64-based Systems
+    include: ['Cumulative Update for Windows 11', '24H2', 'x64']
+    exclude: ['Preview', 'Dynamic', '\.NET', 'Server', 'arm64', 'Hotpatch']
+
+  - id: win-dotnet
+    name: .NET-Framework-Update (24H2)
+    type: ms_catalog
+    enabled: true
+    kind: dotnet
+    query: Cumulative Update for .NET Framework 3.5 and 4.8.1 for Windows 11 Version 24H2 x64
+    include: ['\.NET Framework', '24H2', 'x64']
+    exclude: ['Preview', 'Server', 'arm64']
 
 # Werden beim ersten Login per winget installiert (Internet nötig)
 winget_packages:
