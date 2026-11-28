@@ -15,8 +15,15 @@ OUT = DATA / "output"         # fertige ISOs
 STATE = DATA / "state"        # Job-Logs, aufgelöste Versionen
 
 SOURCES_FILE = DATA / "sources.yaml"
-# Profile kommen aus dem Image; eigene Profile per /data/profiles.yaml überschreiben
-PROFILES_FILE = DATA / "profiles.yaml" if (DATA / "profiles.yaml").exists() else DEFAULTS / "profiles.yaml"
+# Profile kommen aus dem Image; eigene Profile per /data/profiles.yaml überschreiben.
+# Eine unveränderte Kopie aus Version 1 wird entfernt, damit neue Tweaks greifen.
+_OLD_PROFILE_HASHES = {"38d8dff09dda5c86526de2a962c6be1be7d1c93b18bd226757d30a4fbda5fb31"}
+_user_profiles = DATA / "profiles.yaml"
+if _user_profiles.exists():
+    import hashlib as _h
+    if _h.sha256(_user_profiles.read_bytes()).hexdigest() in _OLD_PROFILE_HASHES:
+        _user_profiles.rename(_user_profiles.with_name("profiles.yaml.alt"))
+PROFILES_FILE = _user_profiles if _user_profiles.exists() else DEFAULTS / "profiles.yaml"
 
 # Automatische Prüfung auf neue Versionen (Stunden, 0 = aus)
 AUTO_CHECK_HOURS = float(os.environ.get("AUTO_CHECK_HOURS", "0") or 0)
