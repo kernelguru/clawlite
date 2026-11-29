@@ -122,10 +122,31 @@ OFFLINE_REG = {
 }
 
 
+def _with_parents(text: str, hive: str) -> str:
+    """hivexregedit legt fehlende Zwischenschlüssel nicht an – daher jeden
+    Elternschlüssel vorher als leeren Abschnitt einfügen."""
+    root = f"HKEY_LOCAL_MACHINE\\{hive}"
+    seen: set[str] = set()
+    out: list[str] = []
+    for line in text.splitlines():
+        if line.startswith("[") and line.endswith("]"):
+            key = line[1:-1]
+            parts = key[len(root):].strip("\\").split("\\")
+            for i in range(1, len(parts)):
+                parent = root + "\\" + "\\".join(parts[:i])
+                if parent.lower() not in seen:
+                    seen.add(parent.lower())
+                    out += [f"[{parent}]", ""]
+            seen.add(key.lower())
+        out.append(line)
+    return "\n".join(out) + "\n"
+
+
 def offline_reg_for(tweaks: list[str]) -> dict[str, str]:
     """Fasst alle Offline-Registry-Änderungen pro Hive zusammen."""
     out: dict[str, str] = {}
     for t in tweaks:
         for hive, text in OFFLINE_REG.get(t, {}).items():
             out[hive] = out.get(hive, "") + text
-    return {h: "Windows Registry Editor Version 5.00\n\n" + t for h, t in out.items()}
+    return {h: "Windows Registry Editor Version 5.00\n\n" + _with_parents(t, h)
+            for h, t in out.items()}

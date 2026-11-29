@@ -132,7 +132,9 @@ def resolve_msi(src: dict, c: httpx.Client) -> list[Item]:
     items = []
     winpe_cats = set(src.get("winpe_categories") or [])
     for title, e in sorted(newest.items()):
-        sha = (e.get("download_sha256") or "").split(":")[-1].strip().lower() or None
+        # MSI liefert z. B. "SHA-256:<hash><br>" – nur den Hex-Wert nehmen
+        m = re.search(r"[0-9a-fA-F]{64}", e.get("download_sha256") or "")
+        sha = m.group(0).lower() if m else None
         try:
             size = int(e.get("download_size") or 0) or None
         except (TypeError, ValueError):

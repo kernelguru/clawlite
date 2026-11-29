@@ -179,6 +179,7 @@ def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
 
     # 1 ─ WinPE-Boot-ISO
     log("  WinPE vorbereiten")
+    pe.mkdir(parents=True)
     for rel in ("bootmgr", "boot"):
         src = builder.ifind(media, rel)
         if src is None:
