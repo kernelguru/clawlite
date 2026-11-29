@@ -23,7 +23,7 @@ jobs:
 
       - name: Evaluierungs-ISO (Enterprise LTSC 2024, Deutsch) aus dem Cache
         id: iso
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: /mnt/data/iso/eval.iso
           key: eval-ltsc2024-de-v1
@@ -35,12 +35,19 @@ jobs:
             "https://go.microsoft.com/fwlink/?linkid=2288932&clcid=0x409&culture=en-us&country=us"
           ls -l /mnt/data/iso
 
+      - name: ISO cachen
+        if: steps.iso.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /mnt/data/iso/eval.iso
+          key: eval-ltsc2024-de-v1
+
       - name: Image bauen
         run: docker build -t clawlite:e2e .
 
       - name: Build mit WinPE-Durchlauf
         run: |
-          docker run --rm --device /dev/kvm -e KEEP_WORK=1 \
+          docker run --rm --device /dev/kvm -e KEEP_WORK=1 -e PYTHONPATH=/srv \
             -v /mnt/data:/data -v $PWD/tests:/tests -w /srv \
             --entrypoint python clawlite:e2e /tests/e2e.py eval.iso
 
