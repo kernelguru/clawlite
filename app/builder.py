@@ -373,11 +373,12 @@ def memory_limit_bytes() -> int:
 
 
 def solid_threads(log) -> int:
-    """LZMS solid braucht grob 1 GiB pro Thread – Threads ans freie RAM anpassen."""
+    """LZMS solid braucht in der Praxis bis ~2 GiB pro Thread (gemessen: 4 Threads
+    sprengen 6 GB) – Threads ans freie RAM anpassen, 1,5 GiB Reserve für den Rest."""
     if os.environ.get("WIM_THREADS"):
         return max(1, int(os.environ["WIM_THREADS"]))
     free_gib = memory_limit_bytes() / (1 << 30)
-    n = max(1, min(os.cpu_count() or 1, int((free_gib - 1) / 1.1)))
+    n = max(1, min(os.cpu_count() or 1, int((free_gib - 1.5) / 2)))
     log(f"  {free_gib:.1f} GiB RAM frei → {n} Thread(s) für LZMS")
     return n
 
