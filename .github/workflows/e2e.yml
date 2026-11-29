@@ -6,6 +6,9 @@ on:
     branches: [main]
     paths: [".github/e2e-trigger"]
 
+permissions:
+  contents: write
+
 jobs:
   e2e:
     runs-on: ubuntu-latest
@@ -57,12 +60,20 @@ jobs:
           mkdir -p diag
           sudo cp -r /mnt/data/shots diag/ 2>/dev/null || true
           for f in /mnt/data/work/*/servicing/qemu.log /mnt/data/work/*/servicing/run.cmd \
-                   /mnt/data/work/*/servicing/share/log.txt /mnt/data/work/*/servicing/samba/log/smbd.log; do
+                   /mnt/data/work/*/servicing/share/log.txt /mnt/data/work/*/servicing/samba/log/smbd.log \
+                   /mnt/data/work/*/servicing/serial.log; do
             [ -f "$f" ] && sudo cp "$f" diag/ || true
           done
           sudo chmod -R a+r diag; ls -la diag
           echo "=== share/log.txt"; cat diag/log.txt 2>/dev/null | tail -60 || true
           echo "=== qemu.log"; cat diag/qemu.log 2>/dev/null | tail -30 || true
+
+      - name: Diagnose auf Branch e2e-diag ablegen
+        if: always()
+        run: |
+          cd diag && git init -q && git checkout -q -b e2e-diag
+          git add -A && git -c user.name=ci -c user.email=ci@localhost commit -qm "diag ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" e2e-diag
 
       - uses: actions/upload-artifact@v4
         if: always()

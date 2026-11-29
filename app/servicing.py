@@ -93,19 +93,26 @@ def _run_cmd(password: str, lcu: list[str], extra: list[str], reset_base: bool,
     lines = [
         "@echo off",
         "setlocal",
+        "mode COM1 baud=115200 parity=n data=8 stop=1 >nul 2>&1",
+        "echo [pe] run.cmd gestartet> COM1",
         "wpeinit",
+        "echo [pe] wpeinit fertig> COM1",
         "wpeutil DisableFirewall >nul 2>&1",
+        "ipconfig > COM1 2>&1",
         # Netzwerk abwarten: net use wiederholen (Ping auf 10.0.2.2 klappt mit QEMU-User-Net nicht)
         "set n=0",
         ":waitnet",
         "set /a n+=1",
         "echo [clawlite] Verbinde mit \\\\10.0.2.2\\work (Versuch %n%) ...",
-        "ipconfig | findstr /i IPv4",
-        f"net use Z: \\\\10.0.2.2\\work {password} /user:{SMB_USER} /persistent:no && goto net",
+        "echo [pe] net use Versuch %n%> COM1",
+        f"net use Z: \\\\10.0.2.2\\work {password} /user:{SMB_USER} /persistent:no > X:\\nu.txt 2>&1 && goto net",
+        "type X:\\nu.txt",
+        "type X:\\nu.txt > COM1",
         "if %n% geq 40 goto bye",
         "ping -n 6 127.0.0.1 >nul",
         "goto waitnet",
         ":net",
+        "echo [pe] Freigabe verbunden> COM1",
         "set L=Z:\\log.txt",
         "echo [clawlite] WinPE gestartet >> %L%",
         "(echo select disk 0& echo clean& echo create partition primary& echo format fs=ntfs quick label=work& echo assign letter=W) > X:\\dp.txt",
@@ -160,6 +167,7 @@ def _run_cmd(password: str, lcu: list[str], extra: list[str], reset_base: bool,
         "dism /English /Unmount-Image /MountDir:W:\\mount /Discard >nul 2>&1",
         "echo FAIL> Z:\\done.txt",
         ":bye",
+        "echo [pe] Ende - fahre herunter> COM1",
         "net use Z: /delete /y >nul 2>&1",
         "wpeutil shutdown",
     ]
@@ -301,7 +309,8 @@ def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
            "-drive", f"file={pe_iso},media=cdrom,if=ide,index=2,readonly=on",
            "-boot", "d", "-netdev", "user,id=n0", "-device", "e1000,netdev=n0",
            "-display", "none", "-vga", "std", "-no-reboot",
-           "-monitor", f"unix:{sv / 'mon.sock'},server,nowait", "-serial", "none"]
+           "-monitor", f"unix:{sv / 'mon.sock'},server,nowait",
+           "-serial", f"file:{sv / 'serial.log'}"]
     # VNC immer intern (für noVNC in der Oberfläche); mit VM_VNC=true auch von außen
     if os.environ.get("VM_VNC", "").lower() in ("1", "true", "yes"):
         cmd += ["-vnc", f"0.0.0.0:{VNC_DISPLAY}"]
@@ -317,7 +326,7 @@ def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
     qlog = open(qlog_path, "wb")
     q = subprocess.Popen([str(c) for c in cmd], stdout=qlog, stderr=subprocess.STDOUT,
                          stdin=subprocess.DEVNULL)
-    q_pos = 0
+    q_pos = ser_pos = 0
     try:
         last_progress = 0.0
         smblog = sv / "samba" / "log" / "smbd.log"
@@ -327,6 +336,15 @@ def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
             if time.time() - last_shot > (4 if time.time() - t0 < 180 else 15):
                 last_shot = time.time()
                 screenshot(sv / "mon.sock", sv / "screen.ppm")
+            serial = sv / "serial.log"
+            if serial.exists():
+                sd = serial.read_bytes()
+                if len(sd) > ser_pos:
+                    for raw in sd[ser_pos:].replace(b"\r", b"\n").split(b"\n"):
+                        line = raw.decode("cp850", "replace").strip()
+                        if line:
+                            log("  pe: " + line[:240])
+                    ser_pos = len(sd)
             qdata = qlog_path.read_bytes()
             if len(qdata) > q_pos:
                 for raw in qdata[q_pos:].splitlines()[:20]:
