@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 import traceback
@@ -39,6 +40,13 @@ class Job:
     def step(self, name: str):
         self.current = name
         self.log(f"── {name}")
+        self.save()
+
+    def save(self):
+        """Status auf Platte, damit ein Neustart des Containers ihn nicht verliert."""
+        meta = {k: v for k, v in self.to_dict(since=10**9).items() if k != "lines"}
+        meta["opts"] = {k: v for k, v in self.opts.items() if k not in ("password", "product_key")}
+        (settings.STATE / f"job-{self.id}.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
     def to_dict(self, since: int = 0) -> dict:
         return {
@@ -53,6 +61,7 @@ class Job:
 def _run(job: Job):
     with _lock:
         job.status = "läuft"
+        job.save()
         try:
             out = builder.build(job, job.opts)
             job.output = out.name
@@ -64,6 +73,43 @@ def _run(job: Job):
             job.log(traceback.format_exc())
         finally:
             job.finished = time.time()
+            job.save()
+
+
+def restore() -> None:
+    """Beim Start: frühere Jobs laden; was noch als 'läuft' markiert war, ist abgebrochen."""
+    import shutil
+    for meta_file in sorted(settings.STATE.glob("job-*.json"))[-20:]:
+        try:
+            meta = json.loads(meta_file.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            continue
+        job = Job.__new__(Job)
+        job.id = meta["id"]
+        job.opts = meta.get("opts", {})
+        job.trigger = meta.get("trigger", "")
+        job.current = meta.get("step", "")
+        job.started = meta.get("started", 0)
+        job.finished = meta.get("finished")
+        job.output = meta.get("output")
+        job.error = meta.get("error")
+        job.status = meta.get("status", "fehler")
+        job._logfile = settings.STATE / f"job-{job.id}.log"
+        try:
+            job.lines = job._logfile.read_text(encoding="utf-8").splitlines()[-4000:]
+        except OSError:
+            job.lines = []
+        if job.status in ("läuft", "wartet"):
+            job.status = "abgebrochen"
+            job.error = "Container wurde während des Builds neu gestartet"
+            job.finished = job.finished or time.time()
+            job.log("✗ abgebrochen – Container wurde während des Builds neu gestartet")
+            job.save()
+        _jobs[job.id] = job
+    # liegengebliebene Arbeitsordner aufräumen (es läuft nach einem Start nie ein Build)
+    if not os.environ.get("KEEP_WORK"):
+        for d in settings.WORK.glob("*"):
+            shutil.rmtree(d, ignore_errors=True)
 
 
 def busy() -> bool:

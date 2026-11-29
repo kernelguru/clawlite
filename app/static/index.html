@@ -321,7 +321,7 @@ async function poll() {
     const c = l.includes('── ') ? 's' : (l.includes('✗') || l.includes(' ! ')) ? 'e' : l.includes('✓ Fertig') ? 'g' : '';
     return `<div class="${c}">${esc(l)}</div>` }).join(''));
   if (atEnd) L.scrollTop = L.scrollHeight;
-  const cls = j.status === 'fertig' ? 'ok' : j.status === 'fehler' ? 'bad' : 'warn';
+  const cls = j.status === 'fertig' ? 'ok' : (j.status === 'fehler' || j.status === 'abgebrochen') ? 'bad' : 'warn';
   $('#jobinfo').innerHTML = `<span class="pill ${cls}">${j.status}</span> <span>${esc(j.step)}</span>
     <span class="muted">· ${esc(j.profile)} · ${esc(j.iso)} · ${j.trigger}</span>`;
   $('#buildbtn').disabled = j.status === 'läuft' || j.status === 'wartet';

@@ -17,6 +17,7 @@ from . import isofetch, jobs, servicing, settings, sources, tweaks
 
 settings.init()
 app = FastAPI(title="clawlite")
+jobs.restore()
 threading.Thread(target=jobs.scheduler, daemon=True).start()
 
 TOOLS = ["7z", "wimlib-imagex", "hivexregedit", "xorriso", "innoextract",

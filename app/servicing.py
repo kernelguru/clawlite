@@ -25,6 +25,31 @@ SMB_USER = "clawlite"
 VNC_DISPLAY = 0          # → TCP 5900, wird von /api/vnc/ws an noVNC durchgereicht
 
 
+def start_smbd(conf: pathlib.Path) -> subprocess.Popen:
+    """smbd in eigener Session/Prozessgruppe starten: smbd schickt beim Beenden SIGTERM
+    an seine ganze Gruppe – ohne Trennung würde das den Webserver (uvicorn) mit beenden."""
+    return subprocess.Popen(["smbd", "--foreground", "-s", str(conf)],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,
+                            stdin=subprocess.DEVNULL, start_new_session=True)
+
+
+def stop_group(p: subprocess.Popen, timeout: int = 10) -> None:
+    """Prozess samt seiner (eigenen) Prozessgruppe beenden."""
+    import signal
+    if p.poll() is not None:
+        return
+    try:
+        os.killpg(p.pid, signal.SIGTERM)
+        p.wait(timeout)
+    except (ProcessLookupError, PermissionError):
+        pass
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
 def kvm_available() -> bool:
     return os.path.exists("/dev/kvm") and os.access("/dev/kvm", os.R_OK | os.W_OK)
 
@@ -303,8 +328,7 @@ def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
     subprocess.run(["smbpasswd", "-c", str(conf), "-s", "-a", SMB_USER],
                    input=f"{password}\n{password}\n", text=True, check=True,
                    capture_output=True)
-    smbd = subprocess.Popen(["smbd", "--foreground", "--no-process-group", "-s", str(conf)],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+    smbd = start_smbd(conf)
     time.sleep(2)
     if smbd.poll() is not None:
         raise builder.BuildError("smbd konnte nicht starten (Port 445 belegt?) – "
@@ -337,7 +361,7 @@ def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
     qlog_path = sv / "qemu.log"
     qlog = open(qlog_path, "wb")
     q = subprocess.Popen([str(c) for c in cmd], stdout=qlog, stderr=subprocess.STDOUT,
-                         stdin=subprocess.DEVNULL)
+                         stdin=subprocess.DEVNULL, start_new_session=True)
     q_pos = ser_pos = 0
     try:
         last_progress = 0.0
@@ -395,11 +419,7 @@ def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
         qlog.close()
         if q.poll() is None:
             q.kill()
-        smbd.terminate()
-        try:
-            smbd.wait(10)
-        except subprocess.TimeoutExpired:
-            smbd.kill()
+        stop_group(smbd)
 
     for name in ("dism-edition.log", "dism.log"):
         dl = share / name

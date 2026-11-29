@@ -53,22 +53,27 @@ jobs:
           docker run --rm --entrypoint sh ghcr.io/${{ github.repository }}:sha-${GITHUB_SHA::7} -c \
             'wimlib-imagex --version | head -1 && command -v hivexregedit && xorriso -version | head -1 && 7z | head -2 && qemu-system-x86_64 --version | head -1 && smbd --version && id clawlite && python -c "import app.main"'
 
-      - name: Samba-Share für WinPE testen
+      - name: Samba-Share für WinPE testen (inkl. kein SIGTERM an den Webserver)
         if: github.event_name != 'pull_request'
         run: |
-          docker run --rm --entrypoint python ghcr.io/${{ github.repository }}:sha-${GITHUB_SHA::7} -c '
-          import pathlib, socket, subprocess, time
+          docker run --rm --entrypoint sh ghcr.io/${{ github.repository }}:sha-${GITHUB_SHA::7} -c 'python - <<PY
+          import pathlib, signal, socket, subprocess, time
           from app import servicing
+          got = []
+          signal.signal(signal.SIGTERM, lambda *a: got.append(1))   # wie uvicorn
           base = pathlib.Path("/tmp/t"); share = base / "share"; share.mkdir(parents=True)
           conf = servicing._smb_conf(base, share)
           subprocess.run(["smbpasswd", "-c", str(conf), "-s", "-a", "clawlite"], input="pw123456\npw123456\n", text=True, check=True)
-          p = subprocess.Popen(["smbd", "--foreground", "--no-process-group", "-s", str(conf)])
+          p = servicing.start_smbd(conf)
           time.sleep(3)
           assert p.poll() is None, "smbd beendet"
           socket.create_connection(("127.0.0.1", 445), 3).close()
           print("smbd läuft und lauscht auf 127.0.0.1:445")
-          p.terminate()
-          '
+          servicing.stop_group(p)
+          time.sleep(2)
+          assert not got, "SIGTERM ist beim Webserver angekommen!"
+          print("smbd beendet, kein SIGTERM beim Elternprozess: ok")
+          PY'
 
       - name: WIM-Edition umschreiben testen
         if: github.event_name != 'pull_request'
