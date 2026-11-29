@@ -1,0 +1,185 @@
+[2026/11/29 13:49:50.201721,  0] ../../source3/smbd/server.c:1741(main)
+  smbd version 4.17.12-Debian started.
+  Copyright Andrew Tridgell and the Samba Team 1992-2022
+[2026/11/29 13:49:50.201791,  2] ../../source3/smbd/server.c:1744(main)
+  uid=0 gid=0 euid=0 egid=0
+[2026/11/29 13:49:50.202067,  2] ../../source3/lib/tallocmsg.c:84(register_msg_pool_usage)
+  Registered MSG_REQ_POOL_USAGE
+[2026/11/29 13:49:50.202082,  2] ../../source3/lib/dmallocmsg.c:78(register_dmalloc_msgs)
+  Registered MSG_REQ_DMALLOC_MARK and LOG_CHANGED
+[2026/11/29 13:49:50.202300,  2] ../../source3/param/loadparm.c:2897(lp_do_section)
+  Processing section "[work]"
+  added interface lo ip=::1 bcast= netmask=ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+  added interface lo ip=127.0.0.1 bcast=127.255.255.255 netmask=255.0.0.0
+[2026/11/29 13:49:50.204310,  1] ../../source3/profile/profile.c:53(set_profile_level)
+  INFO: Profiling turned OFF from pid 38
+[2026/11/29 13:49:50.204546,  2] ../../source3/lib/tallocmsg.c:84(register_msg_pool_usage)
+  Registered MSG_REQ_POOL_USAGE
+[2026/11/29 13:49:50.206972,  2] ../../source3/lib/tallocmsg.c:84(register_msg_pool_usage)
+  Registered MSG_REQ_POOL_USAGE
+[2026/11/29 13:49:50.207814,  2] ../../source3/lib/tallocmsg.c:84(register_msg_pool_usage)
+  Registered MSG_REQ_POOL_USAGE
+[2026/11/29 13:49:50.207993,  2] ../../lib/tdb_wrap/tdb_wrap.c:65(tdb_wrap_log)
+  tdb(/data/work/20261129-134916-b33e/servicing/samba/state/registry.tdb): tdb_open_ex: could not open file /data/work/20261129-134916-b33e/servicing/samba/state/registry.tdb: No such file or directory
+[2026/11/29 13:49:50.213297,  2] ../../source3/smbd/server.c:1379(smbd_parent_loop)
+  waiting for connections
+[2026/11/29 13:50:52.486423,  2] ../../source3/lib/tallocmsg.c:84(register_msg_pool_usage)
+  Registered MSG_REQ_POOL_USAGE
+[2026/11/29 13:50:52.501016,  3] ../../auth/auth_log.c:647(log_authentication_event_human_readable)
+  Auth: [SMB2,(null)] user []\[clawlite] at [Sun, 29 Nov 2026 13:50:52.500990 UTC] with [NTLMv2] status [NT_STATUS_OK] workstation [MINWINPC] remote host [ipv4:127.0.0.1:40726] became [C8A67D7121BE]\[clawlite] [S-1-5-21-1711273247-2568347048-3657880347-1000]. local host [ipv4:127.0.0.1:445] 
+[2026/11/29 13:50:52.501045,  2] ../../source3/auth/auth.c:324(auth_check_ntlm_password)
+  check_ntlm_password:  authentication for user [clawlite] -> [clawlite] -> [clawlite] succeeded
+[2026/11/29 13:50:52.501223,  2] ../../source3/param/loadparm.c:2897(lp_do_section)
+  Processing section "[work]"
+[2026/11/29 13:50:52.506799,  1] ../../source3/param/loadparm.c:2552(lp_idmap_range)
+  idmap range not specified for domain '*'
+[2026/11/29 13:50:52.507500,  2] ../../source3/smbd/smb2_service.c:840(make_connection_snum)
+  minwinpc (ipv4:127.0.0.1:40726) signed connect to service work initially as user root (uid=0, gid=0) (pid 57)
+[2026/11/29 13:50:52.518596,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file log.txt read=No write=Yes (numopen=2)
+[2026/11/29 13:50:52.520462,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file log.txt (numopen=0) NT_STATUS_OK
+[2026/11/29 13:50:52.524895,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file log.txt read=Yes write=Yes (numopen=2)
+[2026/11/29 13:51:02.324861,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file log.txt (numopen=0) NT_STATUS_OK
+[2026/11/29 13:51:02.331171,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file log.txt read=Yes write=Yes (numopen=2)
+[2026/11/29 13:51:02.333179,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file log.txt (numopen=0) NT_STATUS_OK
+[2026/11/29 13:51:02.334521,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file log.txt read=Yes write=Yes (numopen=2)
+[2026/11/29 13:51:02.335798,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file install.wim read=No write=No (numopen=3)
+[2026/11/29 13:51:02.336366,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file install.wim (numopen=1) NT_STATUS_OK
+[2026/11/29 13:51:02.339132,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file install.wim read=Yes write=No (numopen=4)
+[2026/11/29 13:51:02.341553,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file install.wim read=Yes write=No (numopen=5)
+[2026/11/29 13:51:02.348272,  2] ../../source3/modules/vfs_default.c:1834(vfswrap_fsctl)
+  vfswrap_fsctl (0x94264): Currently not implemented.
+[2026/11/29 13:54:51.088817,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file install.wim (numopen=3) NT_STATUS_OK
+[2026/11/29 13:54:51.089515,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file install.wim (numopen=2) NT_STATUS_OK
+[2026/11/29 13:54:51.091441,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file log.txt (numopen=1) NT_STATUS_OK
+[2026/11/29 13:54:51.095667,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file log.txt read=Yes write=Yes (numopen=3)
+[2026/11/29 13:54:51.098822,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file updates/windows11.0-kb5127690-x64-ndp481_2799c97224d973d4b106f7b02cf27a493c38ed95.msu read=Yes write=No (numopen=5)
+[2026/11/29 13:54:51.100551,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file updates/windows11.0-kb5127690-x64-ndp481_2799c97224d973d4b106f7b02cf27a493c38ed95.msu read=Yes write=No (numopen=6)
+[2026/11/29 13:54:56.434101,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file updates/windows11.0-kb5127690-x64-ndp481_2799c97224d973d4b106f7b02cf27a493c38ed95.msu (numopen=4) NT_STATUS_OK
+[2026/11/29 13:54:56.435099,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file updates/windows11.0-kb5127690-x64-ndp481_2799c97224d973d4b106f7b02cf27a493c38ed95.msu (numopen=3) NT_STATUS_OK
+[2026/11/29 13:54:56.437992,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file log.txt (numopen=1) NT_STATUS_OK
+[2026/11/29 13:54:56.439831,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file log.txt read=Yes write=Yes (numopen=3)
+[2026/11/29 13:54:56.442278,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file log.txt (numopen=1) NT_STATUS_OK
+[2026/11/29 13:54:56.444009,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file log.txt read=Yes write=Yes (numopen=3)
+[2026/11/29 13:56:18.868088,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file log.txt (numopen=1) NT_STATUS_OK
+[2026/11/29 13:56:18.875014,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file log.txt read=Yes write=Yes (numopen=3)
+[2026/11/29 13:56:18.877505,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file log.txt (numopen=1) NT_STATUS_OK
+[2026/11/29 13:56:18.879505,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file log.txt read=Yes write=Yes (numopen=3)
+[2026/11/29 13:56:18.882210,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file log.txt (numopen=1) NT_STATUS_OK
+[2026/11/29 13:56:18.884774,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file log.txt read=Yes write=Yes (numopen=3)
+[2026/11/29 13:56:29.914157,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file log.txt (numopen=1) NT_STATUS_OK
+[2026/11/29 13:56:29.918431,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file log.txt read=Yes write=Yes (numopen=3)
+[2026/11/29 13:56:29.921276,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file log.txt (numopen=1) NT_STATUS_OK
+[2026/11/29 13:56:29.923218,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file log.txt read=Yes write=Yes (numopen=3)
+[2026/11/29 13:56:32.908513,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file log.txt (numopen=1) NT_STATUS_OK
+[2026/11/29 13:56:32.915085,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file dism-edition.log read=Yes write=Yes (numopen=3)
+[2026/11/29 13:56:32.931461,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file dism-edition.log (numopen=1) NT_STATUS_OK
+[2026/11/29 13:56:32.932531,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file dism-edition.log read=No write=No (numopen=3)
+[2026/11/29 13:56:32.933309,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file dism-edition.log (numopen=1) NT_STATUS_OK
+[2026/11/29 13:56:32.935575,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file log.txt read=Yes write=Yes (numopen=3)
+[2026/11/29 13:56:32.938299,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file log.txt (numopen=1) NT_STATUS_OK
+[2026/11/29 13:56:32.940089,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file edition.txt read=No write=Yes (numopen=3)
+[2026/11/29 13:56:32.941501,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file edition.txt (numopen=1) NT_STATUS_OK
+[2026/11/29 13:56:32.943587,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file log.txt read=Yes write=Yes (numopen=3)
+[2026/11/29 13:56:32.946216,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file log.txt (numopen=1) NT_STATUS_OK
+[2026/11/29 13:56:32.947807,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file log.txt read=Yes write=Yes (numopen=3)
+[2026/11/29 13:57:23.732613,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file log.txt (numopen=1) NT_STATUS_OK
+[2026/11/29 13:57:23.738244,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file log.txt read=Yes write=Yes (numopen=3)
+[2026/11/29 13:57:23.740864,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file log.txt (numopen=1) NT_STATUS_OK
+[2026/11/29 13:57:23.744112,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file log.txt read=Yes write=Yes (numopen=3)
+[2026/11/29 13:58:48.239525,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file log.txt (numopen=1) NT_STATUS_OK
+[2026/11/29 13:58:48.244558,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file log.txt read=Yes write=Yes (numopen=3)
+[2026/11/29 13:58:48.247046,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file log.txt (numopen=1) NT_STATUS_OK
+[2026/11/29 13:58:48.248844,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file log.txt read=Yes write=Yes (numopen=3)
+[2026/11/29 14:01:13.513837,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file log.txt (numopen=1) NT_STATUS_OK
+[2026/11/29 14:01:13.517830,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file log.txt read=Yes write=Yes (numopen=3)
+[2026/11/29 14:01:13.521007,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file log.txt (numopen=1) NT_STATUS_OK
+[2026/11/29 14:01:13.522549,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file log.txt read=Yes write=Yes (numopen=3)
+[2026/11/29 14:02:08.219939,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file log.txt (numopen=1) NT_STATUS_OK
+[2026/11/29 14:02:08.225073,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file log.txt read=Yes write=Yes (numopen=3)
+[2026/11/29 14:02:08.228144,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file log.txt (numopen=1) NT_STATUS_OK
+[2026/11/29 14:02:08.230221,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file log.txt read=Yes write=Yes (numopen=3)
+[2026/11/29 14:02:08.234015,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file out.wim read=Yes write=Yes (numopen=4)
+[2026/11/29 14:04:50.310009,  2] ../../source3/lib/tallocmsg.c:84(register_msg_pool_usage)
+  Registered MSG_REQ_POOL_USAGE
+[2026/11/29 14:04:50.311310,  2] ../../source3/smbd/server.c:832(remove_child_pid)
+  Could not find child 341 -- ignoring
+[2026/11/29 14:07:41.361094,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file out.wim (numopen=2) NT_STATUS_OK
+[2026/11/29 14:07:41.361871,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file out.wim read=No write=No (numopen=4)
+[2026/11/29 14:07:41.362679,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file out.wim (numopen=2) NT_STATUS_OK
+[2026/11/29 14:07:41.363440,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file out.wim read=No write=No (numopen=4)
+[2026/11/29 14:07:41.363947,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file out.wim (numopen=2) NT_STATUS_OK
+[2026/11/29 14:07:41.367675,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file log.txt (numopen=1) NT_STATUS_OK
+[2026/11/29 14:07:41.369845,  2] ../../source3/smbd/open.c:1678(open_file)
+  root opened file done.txt read=No write=Yes (numopen=3)
+[2026/11/29 14:07:41.371335,  2] ../../source3/smbd/close.c:830(close_normal_file)
+  root closed file done.txt (numopen=1) NT_STATUS_OK
+[2026/11/29 14:07:41.564830,  2] ../../source3/smbd/smb2_service.c:933(close_cnum)
+  minwinpc (ipv4:127.0.0.1:40726) closed connection to service work
