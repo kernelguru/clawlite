@@ -120,12 +120,8 @@ def _run_cmd(password: str, lcu: list[str], extra: list[str], reset_base: bool,
     # Das Setup-WinPE hat kein vollständiges DISM (Paket-Installation → 0x80004002).
     # Für alle Servicing-Schritte daher das DISM aus dem eingehängten Image nehmen.
     lines += [
-        "set DX=W:\\mount\\Windows\\System32\\Dism.exe",
-        "if not exist %DX% set DX=dism",
+        "set DX=dism",
         "echo [clawlite] DISM fuer Servicing: %DX% >> %L%",
-        # COM-Proxy für DismHost registrieren – fehlt im Setup-WinPE (→ 0x80004002)
-        "for %%d in (X:\\Windows\\System32\\Dism W:\\mount\\Windows\\System32\\Dism) do "
-        "if exist %%d\\DismCorePS.dll (regsvr32 /s %%d\\DismCorePS.dll && echo [clawlite] registriert: %%d\\DismCorePS.dll >> %L%)",
     ]
     if set_edition:
         # Edition offline umstellen (z. B. Enterprise LTSC → IoT Enterprise LTSC).
@@ -253,7 +249,21 @@ def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
         (shutil.copytree if src.is_dir() else shutil.copy2)(src, pe / src.name)
     (pe / "sources").mkdir()
     pe_wim = pe / "sources" / "boot.wim"
-    builder.run(["wimexport", boot_wim, "1", pe_wim, "--boot"], log, quiet=True)
+    # WinRE aus dem Image verwenden: hat ein vollständiges DISM (DismHost/COM).
+    # Das Setup-WinPE (boot.wim) scheitert bei Paket-Operationen mit 0x80004002.
+    re_dir = sv / "winre"
+    pe_src = boot_wim
+    try:
+        builder.run(["wimextract", wim, "1", "/Windows/System32/Recovery/Winre.wim",
+                     f"--dest-dir={re_dir}", "--no-acls"], log, quiet=True)
+        found = builder.ifind(re_dir, "Winre.wim")
+        if found:
+            pe_src = found
+            log("  verwende WinRE aus dem Image als WinPE")
+    except builder.BuildError:
+        log("  ! Winre.wim nicht im Image – nehme Setup-WinPE (Updates evtl. nicht möglich)")
+    builder.run(["wimexport", pe_src, "1", pe_wim, "--boot"], log, quiet=True)
+    shutil.rmtree(re_dir, ignore_errors=True)
     (sv / "run.cmd").write_bytes(_run_cmd(password, lcu_main, extra_main,
                                                   reset_base and bool(updates), set_edition).encode("ascii"))
     (sv / "winpeshl.ini").write_bytes(WINPESHL.encode("ascii"))
