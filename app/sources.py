@@ -212,13 +212,12 @@ def _catalog_search(c: httpx.Client, query: str) -> list[dict]:
     r.raise_for_status()
     html = r.text
     rows = []
-    for m in re.finditer(r'<tr id="([0-9a-fA-F-]{36})_R\d+"(.*?)</tr>', html, re.S):
-        uid, row = m.group(1), m.group(2)
-        t = re.search(r'id="[0-9a-fA-F-]{36}_link"[^>]*>(.*?)</a>', row, re.S)
-        d = re.search(r"(\d{1,2})/(\d{1,2})/(\d{4})", row)
-        if not t:
-            continue
-        title = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", t.group(1))).strip()
+    # Titel-Links: <a id='GUID_link' ... >Titel</a>  (Anführungszeichen ' oder ")
+    for m in re.finditer(r"""id=["']([0-9a-fA-F-]{36})_link["'][^>]*>(.*?)</a>""", html, re.S):
+        uid = m.group(1)
+        title = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", m.group(2))).strip()
+        # Spalte 4 = "Last Updated" (m/d/yyyy)
+        d = re.search(rf"""id=["']{uid}_C4_R\d+["'][^>]*>\s*(\d{{1,2}})/(\d{{1,2}})/(\d{{4}})""", html)
         date = f"{d.group(3)}-{int(d.group(1)):02d}-{int(d.group(2)):02d}" if d else ""
         rows.append({"id": uid, "title": title, "date": date})
     if not rows and "No results found" not in html:

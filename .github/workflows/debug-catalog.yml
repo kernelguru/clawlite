@@ -6,16 +6,20 @@ jobs:
   fetch:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q httpx pyyaml
       - run: |
-          UA="Mozilla/5.0 (X11; Linux x86_64) clawlite/1.0"
-          curl -sS -A "$UA" -o s.html -w "HTTP %{http_code} %{size_download} bytes\n" \
-            "https://www.catalog.update.microsoft.com/Search.aspx?q=Cumulative+Update+for+Windows+11+Version+24H2+for+x64-based+Systems"
-          echo "=== head"; head -c 1500 s.html; echo
-          echo "=== tr ids"; grep -o '<tr[^>]*>' s.html | head -5
-          echo "=== links"; grep -o '<a[^>]*_link[^>]*>[^<]*' s.html | head -5
-          echo "=== first row context"; python3 - <<'PY'
-          import re
-          h=open("s.html",encoding="utf-8",errors="replace").read()
-          i=h.find("_R1")
-          print(h[max(0,i-300):i+2500] if i>=0 else "kein _R1")
+          DATA_DIR=/tmp/d python - <<'PY'
+          from app import settings; settings.init()
+          from app import sources
+          cfg = sources.load_config()
+          with sources._client() as c:
+              rows = sources._catalog_search(c, "Cumulative Update for Windows 11 Version 24H2 for x64-based Systems")
+              print("Treffer:", len(rows))
+              for r in rows[:12]: print(" ", r["date"], r["title"])
+              for s in cfg["sources"]:
+                  if s["type"] == "ms_catalog":
+                      r = sources.resolve_source(s, c)
+                      print("\n##", s["id"], "ok" if r["ok"] else r["error"])
+                      for i in r["items"]: print("  ", i["title"], "|", i["filename"], "|", i["install_args"])
           PY
