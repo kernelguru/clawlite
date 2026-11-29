@@ -345,6 +345,51 @@ def render_unattend(opts: dict) -> str:
     return tpl
 
 
+# --------------------------------------------------------------- Zwischenstand
+
+def save_checkpoint(work: pathlib.Path, data: dict) -> None:
+    (work / "checkpoint.json").write_text(json.dumps(data, indent=2, ensure_ascii=False),
+                                          encoding="utf-8")
+
+
+def load_checkpoint(work: pathlib.Path) -> dict | None:
+    """Zwischenstand nach dem WinPE-Durchlauf laden. Erkennt auch Arbeitsordner aus
+    älteren Versionen (ohne checkpoint.json), wenn WinPE fertig gemeldet hat."""
+    f = work / "checkpoint.json"
+    if f.exists():
+        try:
+            return json.loads(f.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            return None
+    share = work / "servicing" / "share"
+    done = share / "done.txt"
+    if not ((work / "install.wim").exists() and (work / "media").is_dir()
+            and done.exists() and done.read_text(errors="replace").strip() == "OK"):
+        return None
+    try:
+        opts = json.loads((settings.STATE / "last_build.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    ed_file = share / "edition.txt"
+    ed_ok = ed_file.exists() and ed_file.read_text(errors="replace").strip() == "OK"
+    conv = opts.get("convert_edition", "auto")
+    if ed_ok:
+        edition = "IoTEnterpriseS" if conv in ("auto", "", None) else conv
+    else:
+        info = subprocess.run(["wiminfo", str(work / "install.wim"), "1"],
+                              capture_output=True, text=True).stdout
+        m = re.search(r"Edition ID:\s*(\S+)", info)
+        edition = m.group(1) if m else ""
+    kbs = sorted({m.group(0).upper() for p in (share / "updates").glob("*")
+                  if (m := re.search(r"kb\d+", p.name, re.I))})
+    cp = {"stage": "serviced", "edition_result": edition,
+          "edition_name": EDITION_NAMES.get(edition, ""),
+          "integrated": kbs, "failed": [], "opts": opts,
+          "set_edition_pending": ed_ok, "legacy": True}
+    save_checkpoint(work, cp)
+    return cp
+
+
 # --------------------------------------------------------------- Pipeline
 
 def build(job, opts: dict) -> pathlib.Path:
@@ -367,86 +412,129 @@ def build(job, opts: dict) -> pathlib.Path:
     if free < need:
         log(f"! Achtung: nur {free / 1e9:.0f} GB frei, empfohlen sind ≥ {need / 1e9:.0f} GB")
 
-    work = settings.WORK / job.id
+    resume = opts.get("resume_dir")
+    if resume:
+        work = settings.WORK / pathlib.Path(resume).name
+        cp = load_checkpoint(work)
+        if not cp:
+            raise BuildError(f"Kein fortsetzbarer Zwischenstand in {work.name}")
+    else:
+        work = settings.WORK / job.id
     media = work / "media"
-    media.mkdir(parents=True)
+    tmp_wim = work / "install.wim"
+    media.mkdir(parents=True, exist_ok=bool(resume))
+    ok = False
 
     try:
-        # 1 ─ ISO entpacken
-        job.step("ISO entpacken")
-        run(["7z", "x", "-y", f"-o{media}", iso], log, quiet=True)
-        src_wim = ifind(media, "sources/install.wim") or ifind(media, "sources/install.esd")
-        if src_wim is None:
-            raise BuildError("sources/install.wim bzw. install.esd fehlt – ist das eine Windows-ISO?")
+        if resume:
+            job.step("Fortsetzen nach WinPE-Durchlauf")
+            log(f"  Zwischenstand aus {work.name}: Edition {cp['edition_result']}, "
+                f"Updates: {', '.join(cp['integrated']) or 'keine'}")
+            # Reste eines halb fertigen Laufs entfernen
+            for leftover in (media / "sources" / "$OEM$", media / "$WinPEDriver$",
+                             work / "stage", work / "pkg", work / "hives"):
+                shutil.rmtree(leftover, ignore_errors=True)
+            for f in ("install.esd", "install.swm", "install2.swm"):
+                (media / "sources" / f).unlink(missing_ok=True)
+            if cp.get("set_edition_pending"):
+                set_wim_edition(tmp_wim, cp["edition_result"], log)
+            ed = {"Name": cp.get("edition_name") or EDITION_NAMES.get(cp["edition_result"], ""),
+                  "Edition ID": cp["edition_result"]}
+            cfg = sources.load_config()
+            resolved = sources.resolve_all(only_enabled=True)
+            setup_dir = media / "sources" / "$OEM$" / "$1" / "ClawSetup"
+            stage_dir = work / "stage"
+            winpe_dir = media / "$WinPEDriver$"
+            setup_dir.mkdir(parents=True)
+            stage_dir.mkdir()
+            winpe_dir.mkdir()
+            job.step("Treiber & Tools laden")
+            with sources._client() as c:
+                staged, failed, _ = collect_packages(
+                    cfg, resolved, tw, c, work, stage_dir, winpe_dir, log, want_updates=False)
+            failed = cp.get("failed", []) + failed
+            integrated = cp["integrated"]
+            edition_result = cp["edition_result"]
+        else:
+            # 1 ─ ISO entpacken
+            job.step("ISO entpacken")
+            run(["7z", "x", "-y", f"-o{media}", iso], log, quiet=True)
+            src_wim = ifind(media, "sources/install.wim") or ifind(media, "sources/install.esd")
+            if src_wim is None:
+                raise BuildError("sources/install.wim bzw. install.esd fehlt – ist das eine Windows-ISO?")
 
-        # 2 ─ Edition
-        job.step("Edition auswählen")
-        eds = list_editions(src_wim, log)
-        for e in eds:
-            log(f"  [{e['index']}] {e.get('Name')} ({e.get('Architecture', '?')})")
-        ed = pick_edition(eds, opts.get("edition"))
-        log(f"  → verwende Index {ed['index']}: {ed.get('Name')}")
+            # 2 ─ Edition
+            job.step("Edition auswählen")
+            eds = list_editions(src_wim, log)
+            for e in eds:
+                log(f"  [{e['index']}] {e.get('Name')} ({e.get('Architecture', '?')})")
+            ed = pick_edition(eds, opts.get("edition"))
+            log(f"  → verwende Index {ed['index']}: {ed.get('Name')}")
 
-        tmp_wim = work / "install.wim"
-        job.step("Edition exportieren")
-        run(["wimexport", src_wim, str(ed["index"]), tmp_wim, "--compress=LZX"], log)
-        src_wim.unlink()
+            job.step("Edition exportieren")
+            run(["wimexport", src_wim, str(ed["index"]), tmp_wim, "--compress=LZX"], log)
+            src_wim.unlink()
 
-        # 4 ─ Treiber & Tools
-        job.step("Quellen prüfen")
-        cfg = sources.load_config()
-        resolved = sources.resolve_all(only_enabled=True)
-        setup_dir = media / "sources" / "$OEM$" / "$1" / "ClawSetup"
-        stage_dir = work / "stage"          # wird als payload.zip auf die ISO gepackt
-        winpe_dir = media / "$WinPEDriver$"
-        setup_dir.mkdir(parents=True)
-        stage_dir.mkdir()
-        winpe_dir.mkdir()
-        job.step("Treiber & Tools laden")
-        with sources._client() as c:
-            staged, failed, updates = collect_packages(
-                cfg, resolved, tw, c, work, stage_dir, winpe_dir, log,
-                want_updates=bool(opts.get("integrate_updates", True)))
-        # Windows-Updates per QEMU/WinPE fest einbauen
-        # Edition umstellen? (Standard: Enterprise LTSC → IoT Enterprise LTSC)
-        conv = opts.get("convert_edition", "auto")
-        src_ed = ed.get("Edition ID", "")
-        target = None
-        if conv == "auto" and src_ed == "EnterpriseS":
-            target = "IoTEnterpriseS"
-        elif conv not in ("auto", "none", "", None) and conv != src_ed:
-            target = conv
-        if target:
-            log(f"  Edition: {src_ed} → {target}")
+            # 4 ─ Treiber & Tools
+            job.step("Quellen prüfen")
+            cfg = sources.load_config()
+            resolved = sources.resolve_all(only_enabled=True)
+            setup_dir = media / "sources" / "$OEM$" / "$1" / "ClawSetup"
+            stage_dir = work / "stage"          # wird als payload.zip auf die ISO gepackt
+            winpe_dir = media / "$WinPEDriver$"
+            setup_dir.mkdir(parents=True)
+            stage_dir.mkdir()
+            winpe_dir.mkdir()
+            job.step("Treiber & Tools laden")
+            with sources._client() as c:
+                staged, failed, updates = collect_packages(
+                    cfg, resolved, tw, c, work, stage_dir, winpe_dir, log,
+                    want_updates=bool(opts.get("integrate_updates", True)))
+            # Windows-Updates per QEMU/WinPE fest einbauen
+            # Edition umstellen? (Standard: Enterprise LTSC → IoT Enterprise LTSC)
+            conv = opts.get("convert_edition", "auto")
+            src_ed = ed.get("Edition ID", "")
+            target = None
+            if conv == "auto" and src_ed == "EnterpriseS":
+                target = "IoTEnterpriseS"
+            elif conv not in ("auto", "none", "", None) and conv != src_ed:
+                target = conv
+            if target:
+                log(f"  Edition: {src_ed} → {target}")
 
-        # Windows-Updates einbauen / Edition umstellen per QEMU/WinPE
-        integrated = []
-        edition_result = src_ed
-        if updates or target:
-            job.step("WinPE: " + " & ".join(x for x in (
-                "Windows-Updates einbauen" if updates else "",
-                f"Edition → {target}" if target else "") if x))
-            try:
-                res = servicing.integrate(tmp_wim, media, updates, work, log,
-                                          reset_base=opts.get("reset_base", True),
-                                          set_edition=target)
-                integrated = sorted({u["title"] for u in updates
-                                     if not u["title"].startswith("Voraussetzung")})
-                if target and res.get("edition") == "OK":
-                    edition_result = target
-                    set_wim_edition(tmp_wim, target, log)
-                elif target:
-                    msg = f"Edition {target} wurde von DISM nicht angeboten – bleibt {src_ed}"
-                    log("! " + msg)
+            # Windows-Updates einbauen / Edition umstellen per QEMU/WinPE
+            integrated = []
+            edition_result = src_ed
+            if updates or target:
+                job.step("WinPE: " + " & ".join(x for x in (
+                    "Windows-Updates einbauen" if updates else "",
+                    f"Edition → {target}" if target else "") if x))
+                try:
+                    res = servicing.integrate(tmp_wim, media, updates, work, log,
+                                              reset_base=opts.get("reset_base", True),
+                                              set_edition=target)
+                    integrated = sorted({u["title"] for u in updates
+                                         if not u["title"].startswith("Voraussetzung")})
+                    if target and res.get("edition") == "OK":
+                        edition_result = target
+                        set_wim_edition(tmp_wim, target, log)
+                    elif target:
+                        msg = f"Edition {target} wurde von DISM nicht angeboten – bleibt {src_ed}"
+                        log("! " + msg)
+                        failed.append(msg)
+                except Exception as e:  # noqa: BLE001
+                    msg = f"WinPE-Durchlauf: {e}"
+                    log(f"! {msg} – Image bleibt ohne Updates/Umstellung")
                     failed.append(msg)
-            except Exception as e:  # noqa: BLE001
-                msg = f"WinPE-Durchlauf: {e}"
-                log(f"! {msg} – Image bleibt ohne Updates/Umstellung")
-                failed.append(msg)
-                if not tmp_wim.exists():
-                    raise
-        elif opts.get("integrate_updates", True):
-            log("  (keine Windows-Updates gefunden/aktiviert)")
+                    if not tmp_wim.exists():
+                        raise
+            elif opts.get("integrate_updates", True):
+                log("  (keine Windows-Updates gefunden/aktiviert)")
+            save_checkpoint(work, {
+                "stage": "serviced", "edition_result": edition_result,
+                "edition_name": EDITION_NAMES.get(edition_result, ed.get("Name")),
+                "integrated": integrated, "failed": failed, "opts": opts,
+            })
 
         # 4b ─ Offline-Registry
         regs = tweaks.offline_reg_for(tw)
@@ -501,6 +589,7 @@ def build(job, opts: dict) -> pathlib.Path:
         else:
             final = media / "sources" / "install.wim"
             run(["wimexport", tmp_wim, "1", final, "--compress=LZX"], log)
+        (work / "checkpoint.json").unlink(missing_ok=True)   # ab hier nicht mehr fortsetzbar
         tmp_wim.unlink()
         if final.stat().st_size > FAT32_LIMIT:
             log("  Datei > 4 GB → wird für FAT32-USB-Sticks gesplittet (install.swm)")
@@ -542,10 +631,14 @@ def build(job, opts: dict) -> pathlib.Path:
         if failed:
             log(f"! {len(failed)} Paket(e) fehlen – siehe oben")
         prune_outputs(log)
+        ok = True
         return out
     finally:
-        if not os.environ.get("KEEP_WORK"):
+        resumable = (work / "checkpoint.json").exists()
+        if not os.environ.get("KEEP_WORK") and (ok or not resumable):
             shutil.rmtree(work, ignore_errors=True)
+        elif resumable and not ok:
+            log("  Zwischenstand bleibt erhalten – der Build kann fortgesetzt werden")
 
 
 def prune_outputs(log):

@@ -27,6 +27,7 @@ class Job:
         self.finished: float | None = None
         self.output: str | None = None
         self.error: str | None = None
+        self.resumable: str | None = None     # Name des Arbeitsordners, wenn fortsetzbar
         self._logfile = settings.STATE / f"job-{self.id}.log"
 
     def log(self, msg: str):
@@ -52,7 +53,7 @@ class Job:
         return {
             "id": self.id, "status": self.status, "step": self.current,
             "trigger": self.trigger, "started": self.started, "finished": self.finished,
-            "output": self.output, "error": self.error,
+            "output": self.output, "error": self.error, "resumable": self.resumable,
             "profile": self.opts.get("profile"), "iso": self.opts.get("iso"),
             "lines": self.lines[since:], "total": len(self.lines),
         }
@@ -71,6 +72,9 @@ def _run(job: Job):
             job.status = "fehler"
             job.log("✗ " + str(e))
             job.log(traceback.format_exc())
+            work = job.opts.get("resume_dir") or job.id
+            if builder.load_checkpoint(settings.WORK / work):
+                job.resumable = work
         finally:
             job.finished = time.time()
             job.save()
@@ -94,6 +98,7 @@ def restore() -> None:
         job.output = meta.get("output")
         job.error = meta.get("error")
         job.status = meta.get("status", "fehler")
+        job.resumable = meta.get("resumable")
         job._logfile = settings.STATE / f"job-{job.id}.log"
         try:
             job.lines = job._logfile.read_text(encoding="utf-8").splitlines()[-4000:]
@@ -107,9 +112,46 @@ def restore() -> None:
             job.save()
         _jobs[job.id] = job
     # liegengebliebene Arbeitsordner aufräumen (es läuft nach einem Start nie ein Build)
-    if not os.environ.get("KEEP_WORK"):
-        for d in settings.WORK.glob("*"):
+    # Arbeitsordner: fortsetzbare behalten, Rest aufräumen (nach dem Start läuft kein Build)
+    for d in settings.WORK.glob("*"):
+        if not d.is_dir():
+            continue
+        if builder.load_checkpoint(d):
+            job = next((j for j in _jobs.values()
+                        if j.id == d.name or j.opts.get("resume_dir") == d.name), None)
+            if job is None:                       # Ordner aus älterer Version ohne Job-Datei
+                job = Job.__new__(Job)
+                job.id, job.trigger, job.current = d.name, "", "WinPE-Durchlauf"
+                job.opts = builder.load_checkpoint(d).get("opts", {})
+                job.started = d.stat().st_mtime
+                job.output = None
+                job._logfile = settings.STATE / f"job-{job.id}.log"
+                try:
+                    job.lines = job._logfile.read_text(encoding="utf-8").splitlines()[-4000:]
+                except OSError:
+                    job.lines = []
+                job.status = "abgebrochen"
+                job.error = "Container wurde während des Builds neu gestartet"
+                job.finished = time.time()
+                _jobs[job.id] = job
+            job.resumable = d.name
+            job.save()
+        elif not os.environ.get("KEEP_WORK"):
             shutil.rmtree(d, ignore_errors=True)
+
+
+def resume(job_id: str) -> "Job":
+    job = _jobs.get(job_id)
+    if not job or not job.resumable:
+        raise RuntimeError("Dieser Build ist nicht fortsetzbar")
+    cp = builder.load_checkpoint(settings.WORK / job.resumable)
+    if not cp:
+        raise RuntimeError("Zwischenstand nicht mehr vorhanden")
+    opts = dict(cp.get("opts") or job.opts)
+    opts["resume_dir"] = job.resumable
+    job.resumable = None
+    job.save()
+    return start(opts, trigger=f"fortgesetzt ({job_id})")
 
 
 def busy() -> bool:

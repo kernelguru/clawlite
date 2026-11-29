@@ -171,6 +171,15 @@ async def start_build(request: Request):
     return {"id": job.id}
 
 
+@app.post("/api/jobs/{job_id}/resume")
+def resume_job(job_id: str):
+    try:
+        job = jobs.resume(job_id)
+    except RuntimeError as e:
+        raise HTTPException(409, str(e)) from e
+    return {"id": job.id}
+
+
 @app.get("/api/jobs")
 def list_jobs():
     return [j.to_dict(since=10**9) for j in jobs.all_jobs()]

@@ -323,7 +323,9 @@ async function poll() {
   if (atEnd) L.scrollTop = L.scrollHeight;
   const cls = j.status === 'fertig' ? 'ok' : (j.status === 'fehler' || j.status === 'abgebrochen') ? 'bad' : 'warn';
   $('#jobinfo').innerHTML = `<span class="pill ${cls}">${j.status}</span> <span>${esc(j.step)}</span>
-    <span class="muted">· ${esc(j.profile)} · ${esc(j.iso)} · ${j.trigger}</span>`;
+    <span class="muted">· ${esc(j.profile)} · ${esc(j.iso)} · ${esc(j.trigger)}</span>`
+    + (j.resumable && j.status !== 'läuft' ? ` <button class="primary" onclick="resumeJob('${esc(j.id)}')">Fortsetzen</button>
+       <span class="muted">(ab nach dem WinPE-Durchlauf)</span>` : '');
   $('#buildbtn').disabled = j.status === 'läuft' || j.status === 'wartet';
   const inPE = (j.step || '').startsWith('WinPE') && j.status === 'läuft';
   $('#vmbox').hidden = !inPE;
@@ -331,7 +333,12 @@ async function poll() {
   if (j.status === 'läuft' || j.status === 'wartet') timer = setTimeout(poll, 1500);
   else { loadOutputs(); loadStatus(); loadSources() }
 }
-async function resumeJob() {
+async function resumeJob(id) {
+  try { const r = await api(`/api/jobs/${encodeURIComponent(id)}/resume`, { method: 'POST' });
+        job = r.id; since = 0; $('#log').innerHTML = ''; poll() }
+  catch (e) { alert(e.message) }
+}
+async function loadLastJob() {
   const js = await api('/api/jobs');
   if (js.length) { job = js[0].id; since = 0; poll() }
 }
@@ -358,7 +365,7 @@ for (const [k, v] of Object.entries(saved)) { const el = $('#' + k); if (el) el.
 document.querySelectorAll('input:not([type=password]):not([type=file]):not([name=iso]), select').forEach(el => el.addEventListener('change', () => {
   const f = {}; for (const k of ['username', 'computername', 'compression', 'edition', 'convert_edition', 'no_prompt', 'strict', 'integrate_updates', 'reset_base']) {
     const e = $('#' + k); f[k] = e.type === 'checkbox' ? e.checked : e.value } store.set('form', f) }));
-Promise.all([loadStatus(), loadIsos(), pollDownloads(), loadProfiles(), loadSources(), loadOutputs(), resumeJob()]).catch(e => console.error(e));
+Promise.all([loadStatus(), loadIsos(), pollDownloads(), loadProfiles(), loadSources(), loadOutputs(), loadLastJob()]).catch(e => console.error(e));
 </script>
 </body>
 </html>
