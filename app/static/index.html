@@ -28,7 +28,7 @@
   button, .btn { background: #232931; color: var(--text); border: 1px solid #333b45; border-radius: 7px;
            padding: 7px 12px; font: inherit; font-size: 13px; cursor: pointer; text-decoration: none; }
   button:hover, .btn:hover { border-color: #4a5462; }
-  button.primary { background: var(--accent); color: #1a1205; border-color: var(--accent); font-weight: 600; }
+  button.primary, .btn.primary { background: var(--accent); color: #1a1205; border-color: var(--accent); font-weight: 600; }
   button.danger { color: var(--bad); }
   button:disabled { opacity: .5; cursor: default; }
   input[type=text], input[type=password], select, textarea {
@@ -155,7 +155,9 @@
   <div class="row muted" id="jobinfo">Noch kein Build gestartet.</div>
   <div id="log" style="margin-top:10px"></div>
   <div id="vmbox" hidden style="margin-top:10px">
-    <div class="muted">VM-Bildschirm (WinPE, alle 15 s)</div>
+    <div class="row"><span class="muted">VM-Bildschirm (WinPE, alle 15 s)</span>
+      <a class="btn primary" id="novncbtn" target="_blank" rel="noopener"
+         href="/novnc/vnc.html?autoconnect=true&amp;resize=scale&amp;reconnect=true&amp;path=api/vnc/ws">Live ansehen</a></div>
     <img id="vmscreen" alt="" style="max-width:100%;border:1px solid var(--line);border-radius:8px;margin-top:6px;image-rendering:pixelated">
   </div>
 </section>
@@ -187,6 +189,7 @@ let state = { iso: null, profile: store.get('profile') || 'gaming', tweaks: null
 async function loadStatus() {
   const s = await api('/api/status');
   const missing = Object.entries(s.tools).filter(([, v]) => !v).map(([k]) => k);
+  $('#novncbtn').hidden = !s.novnc;
   $('#status').innerHTML = (missing.length ? `<span class="bad">fehlt: ${missing.join(', ')}</span> · ` : '')
     + (s.kvm ? '<span class="ok">KVM</span> · ' : '<span class="warn" title="Update-Integration läuft ohne KVM sehr langsam">kein KVM</span> · ')
     + `${s.free_gb} GB frei` + (s.auto_check_hours ? ` · Auto-Check ${s.auto_check_hours} h` + (s.auto_build ? ' + Build' : '') : '');

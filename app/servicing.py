@@ -22,6 +22,7 @@ import time
 from . import builder
 
 SMB_USER = "clawlite"
+VNC_DISPLAY = 0          # → TCP 5900, wird von /api/vnc/ws an noVNC durchgereicht
 
 
 def kvm_available() -> bool:
@@ -294,9 +295,12 @@ def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
            "-boot", "d", "-netdev", "user,id=n0", "-device", "e1000,netdev=n0",
            "-display", "none", "-vga", "std", "-no-reboot",
            "-monitor", f"unix:{sv / 'mon.sock'},server,nowait", "-serial", "none"]
+    # VNC immer intern (für noVNC in der Oberfläche); mit VM_VNC=true auch von außen
     if os.environ.get("VM_VNC", "").lower() in ("1", "true", "yes"):
-        cmd += ["-vnc", "0.0.0.0:0"]   # Port 5900
-        log("  VNC aktiv: <host>:5900")
+        cmd += ["-vnc", f"0.0.0.0:{VNC_DISPLAY}"]
+        log(f"  VNC von außen erreichbar: <host>:{5900 + VNC_DISPLAY}")
+    else:
+        cmd += ["-vnc", f"127.0.0.1:{VNC_DISPLAY}"]
     timeout = (4 if kvm else 30) * 3600
     log(f"  QEMU startet ({'KVM' if kvm else 'ohne KVM – sehr langsam!'}, {cpus} CPUs, {memory_mb} MB)")
     logf = share / "log.txt"

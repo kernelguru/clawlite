@@ -6,7 +6,7 @@ FROM python:3.12-slim-bookworm
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       wimtools libwin-hivex-perl libhivex-bin xorriso p7zip-full innoextract cabextract ca-certificates \
-      qemu-system-x86 qemu-utils seabios ipxe-qemu samba \
+      qemu-system-x86 qemu-utils seabios ipxe-qemu samba novnc \
  && rm -rf /var/lib/apt/lists/* \
  && useradd -M -s /usr/sbin/nologin clawlite
 

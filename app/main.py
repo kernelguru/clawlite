@@ -7,7 +7,9 @@ import shutil
 import threading
 
 import yaml
-from fastapi import FastAPI, HTTPException, Request
+import asyncio
+
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -41,6 +43,7 @@ def status():
         "free_gb": round(du.free / 1e9, 1),
         "busy": jobs.busy(),
         "kvm": servicing.kvm_available(),
+        "novnc": pathlib.Path("/usr/share/novnc/vnc.html").exists(),
         "auto_check_hours": settings.AUTO_CHECK_HOURS,
         "auto_build": settings.AUTO_BUILD,
     }
@@ -212,5 +215,52 @@ def delete_output(name: str):
     p.with_suffix(".json").unlink(missing_ok=True)
     return {"ok": True}
 
+
+# ------------------------------------------------------------ noVNC
+
+@app.websocket("/api/vnc/ws")
+async def vnc_ws(ws: WebSocket):
+    """WebSocket ↔ QEMU-VNC (127.0.0.1:5900) – nur solange die WinPE-VM läuft."""
+    offered = ws.scope.get("subprotocols") or []
+    await ws.accept(subprotocol="binary" if "binary" in offered else None)
+    try:
+        reader, writer = await asyncio.open_connection("127.0.0.1", 5900 + servicing.VNC_DISPLAY)
+    except OSError:
+        await ws.close(code=1011, reason="VM läuft gerade nicht")
+        return
+
+    async def ws_to_vnc():
+        try:
+            while True:
+                msg = await ws.receive()
+                if msg["type"] == "websocket.disconnect":
+                    break
+                data = msg.get("bytes") or (msg.get("text") or "").encode()
+                writer.write(data)
+                await writer.drain()
+        except (WebSocketDisconnect, ConnectionError):
+            pass
+
+    async def vnc_to_ws():
+        try:
+            while data := await reader.read(65536):
+                await ws.send_bytes(data)
+        except (WebSocketDisconnect, ConnectionError, RuntimeError):
+            pass
+
+    tasks = [asyncio.create_task(ws_to_vnc()), asyncio.create_task(vnc_to_ws())]
+    await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    for t in tasks:
+        t.cancel()
+    writer.close()
+    try:
+        await ws.close()
+    except RuntimeError:
+        pass
+
+
+NOVNC_DIR = pathlib.Path("/usr/share/novnc")
+if NOVNC_DIR.is_dir():
+    app.mount("/novnc", StaticFiles(directory=NOVNC_DIR, html=True), name="novnc")
 
 app.mount("/static", StaticFiles(directory=settings.APP_DIR / "static"), name="static")
