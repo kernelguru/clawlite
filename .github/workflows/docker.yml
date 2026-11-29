@@ -109,7 +109,18 @@ jobs:
           docker run --rm --entrypoint sh ghcr.io/${{ github.repository }}:sha-${GITHUB_SHA::7} -c '
           set -e
           mkdir -p /tmp/i/boot && echo x > /tmp/i/bootmgr && head -c 2048 /dev/zero > /tmp/i/boot/etfsboot.com
-          xorriso -as mkisofs -iso-level 3 -N -d -J -joliet-long -volid T -b boot/etfsboot.com -no-emul-boot -boot-load-size 8 -o /tmp/t.iso /tmp/i 2>/dev/null
-          xorriso -indev /tmp/t.iso -rr_reading off -joliet off -ls / 2>/dev/null | tee /tmp/ls.txt
-          grep -qx "'"'"'BOOTMGR'"'"'" /tmp/ls.txt && echo "BOOTMGR ohne Punkt/Version: ok"
+          xorriso -as mkisofs -iso-level 3 -N -d -J -joliet-long -volid T -b boot/etfsboot.com -no-emul-boot -boot-load-size 8 -o /tmp/t.iso /tmp/i
+          python3 - <<PY
+          # Primären ISO9660-Verzeichnisbaum direkt lesen (ohne Joliet/Rock Ridge)
+          d = open("/tmp/t.iso", "rb").read()
+          pvd = d[16 * 2048:17 * 2048]
+          root = pvd[156:156 + 34]
+          lba = int.from_bytes(root[2:6], "little"); size = int.from_bytes(root[10:14], "little")
+          blk = d[lba * 2048:lba * 2048 + size]; i = 0; names = []
+          while i < len(blk) and blk[i]:
+              l = blk[i]; nl = blk[i + 32]; names.append(blk[i + 33:i + 33 + nl]); i += l
+          print(names)
+          assert b"BOOTMGR" in names, "BOOTMGR nicht exakt so benannt"
+          print("BOOTMGR ohne Punkt/Version: ok")
+          PY
           '
