@@ -143,7 +143,7 @@ def apply_offline_reg(wim: pathlib.Path, regs: dict[str, str], work: pathlib.Pat
     hives = {"SYSTEM": "/Windows/System32/config/SYSTEM",
              "SOFTWARE": "/Windows/System32/config/SOFTWARE"}
     hd = work / "hives"
-    hd.mkdir(exist_ok=True)
+    hd.mkdir(parents=True, exist_ok=True)
     for hive, text in regs.items():
         src = hives[hive]
         run(["wimextract", wim, "1", src, f"--dest-dir={hd}", "--no-acls"], log, quiet=True)

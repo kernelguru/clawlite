@@ -18,4 +18,5 @@ services:
       - AUTO_CHECK_HOURS=24   # täglich nach neuen Treibern schauen (0 = aus)
       - AUTO_BUILD=false      # true = bei neuen Versionen automatisch neu bauen
       - KEEP_OUTPUTS=3        # so viele fertige ISOs behalten
+      # - VM_CPU=qemu64,+sse4.2,+popcnt  # anderes CPU-Modell für die WinPE-VM (Standard: host + Hyper-V-Flags)
       # - VM_VNC=true         # VNC zusätzlich nach außen freigeben (Port 5900 oben)

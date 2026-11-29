@@ -155,7 +155,7 @@
   <div class="row muted" id="jobinfo">Noch kein Build gestartet.</div>
   <div id="log" style="margin-top:10px"></div>
   <div id="vmbox" hidden style="margin-top:10px">
-    <div class="row"><span class="muted">VM-Bildschirm (WinPE, alle 15 s)</span>
+    <div class="row"><span class="muted">VM-Bildschirm (WinPE)</span>
       <a class="btn primary" id="novncbtn" target="_blank" rel="noopener"
          href="/novnc/vnc.html?autoconnect=true&amp;resize=scale&amp;reconnect=true&amp;path=api/vnc/ws">Live ansehen</a></div>
     <img id="vmscreen" alt="" style="max-width:100%;border:1px solid var(--line);border-radius:8px;margin-top:6px;image-rendering:pixelated">
@@ -327,7 +327,7 @@ async function poll() {
   $('#buildbtn').disabled = j.status === 'läuft' || j.status === 'wartet';
   const inPE = (j.step || '').startsWith('WinPE') && j.status === 'läuft';
   $('#vmbox').hidden = !inPE;
-  if (inPE && (!poll.shot || Date.now() - poll.shot > 15000)) { poll.shot = Date.now(); $('#vmscreen').src = '/api/vm-screen?t=' + Date.now() }
+  if (inPE && (!poll.shot || Date.now() - poll.shot > 5000)) { poll.shot = Date.now(); $('#vmscreen').src = '/api/vm-screen?t=' + Date.now() }
   if (j.status === 'läuft' || j.status === 'wartet') timer = setTimeout(poll, 1500);
   else { loadOutputs(); loadStatus(); loadSources() }
 }

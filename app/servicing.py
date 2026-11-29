@@ -251,6 +251,11 @@ def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
                  f"--command=add '{sv / 'run.cmd'}' '/clawlite/run.cmd'"], log, quiet=True)
     builder.run(["wimupdate", pe_wim, "1",
                  f"--command=add '{sv / 'winpeshl.ini'}' '/Windows/System32/winpeshl.ini'"], log, quiet=True)
+    # Bluescreen im WinPE stehen lassen statt Neustart → Fehlercode im Bildschirmfoto
+    from . import tweaks
+    builder.apply_offline_reg(pe_wim, {"SYSTEM": "Windows Registry Editor Version 5.00\n\n" + tweaks._with_parents(
+        "[HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\CrashControl]\n"
+        "\"AutoReboot\"=dword:00000000\n", "SYSTEM")}, sv, log)
     pe_iso = sv / "winpe.iso"
     builder.run(["xorriso", "-as", "mkisofs", "-iso-level", "3", "-N", "-d", "-J", "-joliet-long",
                  "-volid", "CLAWPE", "-b", etfs.relative_to(media).as_posix(),
@@ -289,7 +294,9 @@ def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
     kvm = kvm_available()
     cpus = max(2, min(8, (os.cpu_count() or 4)))
     cmd = ["qemu-system-x86_64", "-machine", "pc,accel=" + ("kvm" if kvm else "tcg"),
-           "-cpu", "host" if kvm else "max", "-smp", str(cpus), "-m", str(memory_mb),
+           "-cpu", (os.environ.get("VM_CPU") or
+                    ("host,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time" if kvm else "max")),
+           "-smp", str(cpus), "-m", str(memory_mb), "-rtc", "base=localtime",
            "-drive", f"file={disk},format=qcow2,if=ide,index=0,cache=unsafe",
            "-drive", f"file={pe_iso},media=cdrom,if=ide,index=2,readonly=on",
            "-boot", "d", "-netdev", "user,id=n0", "-device", "e1000,netdev=n0",
@@ -312,7 +319,7 @@ def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
         smb_pos, last_shot, warned = 0, 0.0, False
         while q.poll() is None:
             time.sleep(3)
-            if time.time() - last_shot > 15:
+            if time.time() - last_shot > (4 if time.time() - t0 < 180 else 15):
                 last_shot = time.time()
                 screenshot(sv / "mon.sock", sv / "screen.ppm")
             if smblog.exists():
@@ -343,6 +350,7 @@ def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
                                 continue
                             last_progress = time.time()
                         log("  │ " + line)
+        log(f"  QEMU beendet nach {(time.time() - t0) / 60:.1f} min (Exit-Code {q.returncode})")
         out = (q.stdout.read() or b"").decode("utf-8", "replace").strip() if q.stdout else ""
         if out:
             log("  qemu: " + out[-500:])
