@@ -3,6 +3,7 @@ Treiber/Tools laden & einsortieren → autounattend + Skripte → ISO bauen."""
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -543,7 +544,8 @@ def build(job, opts: dict) -> pathlib.Path:
         prune_outputs(log)
         return out
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        if not os.environ.get("KEEP_WORK"):
+            shutil.rmtree(work, ignore_errors=True)
 
 
 def prune_outputs(log):

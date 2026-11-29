@@ -1,0 +1,64 @@
+name: E2E (WinPE in QEMU)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/e2e-trigger"]
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: KVM freigeben, Platz auf /mnt
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+          sudo mkdir -p /mnt/data/iso && sudo chmod -R 777 /mnt/data
+          df -h /mnt
+
+      - name: Evaluierungs-ISO (Enterprise LTSC 2024, Deutsch) aus dem Cache
+        id: iso
+        uses: actions/cache@v4
+        with:
+          path: /mnt/data/iso/eval.iso
+          key: eval-ltsc2024-de-v1
+
+      - name: Evaluierungs-ISO laden
+        if: steps.iso.outputs.cache-hit != 'true'
+        run: |
+          curl -fL --retry 3 -o /mnt/data/iso/eval.iso \
+            "https://go.microsoft.com/fwlink/?linkid=2288932&clcid=0x409&culture=en-us&country=us"
+          ls -l /mnt/data/iso
+
+      - name: Image bauen
+        run: docker build -t clawlite:e2e .
+
+      - name: Build mit WinPE-Durchlauf
+        run: |
+          docker run --rm --device /dev/kvm -e KEEP_WORK=1 \
+            -v /mnt/data:/data -v $PWD/tests:/tests -w /srv \
+            --entrypoint python clawlite:e2e /tests/e2e.py eval.iso
+
+      - name: Diagnose einsammeln
+        if: always()
+        run: |
+          mkdir -p diag
+          sudo cp -r /mnt/data/shots diag/ 2>/dev/null || true
+          for f in /mnt/data/work/*/servicing/qemu.log /mnt/data/work/*/servicing/run.cmd \
+                   /mnt/data/work/*/servicing/share/log.txt /mnt/data/work/*/servicing/samba/log/smbd.log; do
+            [ -f "$f" ] && sudo cp "$f" diag/ || true
+          done
+          sudo chmod -R a+r diag; ls -la diag
+          echo "=== share/log.txt"; cat diag/log.txt 2>/dev/null | tail -60 || true
+          echo "=== qemu.log"; cat diag/qemu.log 2>/dev/null | tail -30 || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-diagnose
+          path: diag

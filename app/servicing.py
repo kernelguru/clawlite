@@ -312,7 +312,12 @@ def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
     log(f"  QEMU startet ({'KVM' if kvm else 'ohne KVM – sehr langsam!'}, {cpus} CPUs, {memory_mb} MB)")
     logf = share / "log.txt"
     pos, t0 = 0, time.time()
-    q = subprocess.Popen([str(c) for c in cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    # QEMU-Ausgabe in eine Datei – eine nie gelesene Pipe läuft voll und friert QEMU ein
+    qlog_path = sv / "qemu.log"
+    qlog = open(qlog_path, "wb")
+    q = subprocess.Popen([str(c) for c in cmd], stdout=qlog, stderr=subprocess.STDOUT,
+                         stdin=subprocess.DEVNULL)
+    q_pos = 0
     try:
         last_progress = 0.0
         smblog = sv / "samba" / "log" / "smbd.log"
@@ -322,6 +327,11 @@ def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
             if time.time() - last_shot > (4 if time.time() - t0 < 180 else 15):
                 last_shot = time.time()
                 screenshot(sv / "mon.sock", sv / "screen.ppm")
+            qdata = qlog_path.read_bytes()
+            if len(qdata) > q_pos:
+                for raw in qdata[q_pos:].splitlines()[:20]:
+                    log("  qemu: " + raw.decode("utf-8", "replace")[:240])
+                q_pos = len(qdata)
             if smblog.exists():
                 sdata = smblog.read_bytes()
                 if len(sdata) > smb_pos:
@@ -351,10 +361,8 @@ def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
                             last_progress = time.time()
                         log("  │ " + line)
         log(f"  QEMU beendet nach {(time.time() - t0) / 60:.1f} min (Exit-Code {q.returncode})")
-        out = (q.stdout.read() or b"").decode("utf-8", "replace").strip() if q.stdout else ""
-        if out:
-            log("  qemu: " + out[-500:])
     finally:
+        qlog.close()
         if q.poll() is None:
             q.kill()
         smbd.terminate()
@@ -375,6 +383,7 @@ def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
     (share / "install.wim").unlink(missing_ok=True)
     wim.unlink()
     shutil.move(share / "out.wim", wim)
-    shutil.rmtree(sv, ignore_errors=True)
+    if not os.environ.get("KEEP_WORK"):
+        shutil.rmtree(sv, ignore_errors=True)
     log(f"  ✓ WinPE-Durchlauf fertig ({mins:.0f} min)")
     return {"edition": edition}
