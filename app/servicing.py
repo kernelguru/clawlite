@@ -37,7 +37,8 @@ def _crlf(text: str) -> bytes:
     return text.replace("\r\n", "\n").replace("\n", "\r\n").encode("ascii")
 
 
-def _run_cmd(password: str, lcu: list[str], extra: list[str], reset_base: bool) -> str:
+def _run_cmd(password: str, lcu: list[str], extra: list[str], reset_base: bool,
+             set_edition: str | None = None) -> str:
     lines = [
         "@echo off",
         "setlocal",
@@ -59,10 +60,27 @@ def _run_cmd(password: str, lcu: list[str], extra: list[str], reset_base: bool) 
         "mkdir W:\\mount W:\\scratch W:\\updates",
         "echo [clawlite] kopiere install.wim und Updates >> %L%",
         "copy /y Z:\\install.wim W:\\install.wim >> %L% 2>&1 || goto fail",
-        "copy /y Z:\\updates\\*.* W:\\updates\\ >> %L% 2>&1 || goto fail",
+        "if exist Z:\\updates\\*.msu copy /y Z:\\updates\\*.* W:\\updates\\ >> %L% 2>&1 || goto fail",
         "echo [clawlite] Image einhaengen >> %L%",
         "dism /English /Mount-Image /ImageFile:W:\\install.wim /Index:1 /MountDir:W:\\mount /ScratchDir:W:\\scratch >> %L% 2>&1 || goto fail",
     ]
+    if set_edition:
+        # Edition offline umstellen (z. B. Enterprise LTSC → IoT Enterprise LTSC).
+        # Wird die Ziel-Edition nicht angeboten, bleibt die bisherige – kein Abbruch.
+        lines += [
+            "echo [clawlite] moegliche Ziel-Editionen: >> %L%",
+            "dism /English /Image:W:\\mount /Get-TargetEditions > X:\\te.txt 2>&1",
+            "type X:\\te.txt >> %L%",
+            f'findstr /r /i /c:"Target Edition : {set_edition}$" /c:"Target Edition : {set_edition} *$" X:\\te.txt >nul || goto noedition',
+            f"echo [clawlite] Edition umstellen auf {set_edition} >> %L%",
+            f"dism /English /Image:W:\\mount /Set-Edition:{set_edition} /ScratchDir:W:\\scratch >> %L% 2>&1 || goto noedition",
+            "echo OK> Z:\\edition.txt",
+            "goto editiondone",
+            ":noedition",
+            f"echo [clawlite] {set_edition} wird nicht angeboten - Edition bleibt unveraendert >> %L%",
+            "echo SKIP> Z:\\edition.txt",
+            ":editiondone",
+        ]
     # Bei Checkpoint-Updates genügt das neueste LCU-MSU; DISM nimmt die übrigen
     # MSUs aus demselben Ordner automatisch als Voraussetzung mit.
     for name in lcu + extra:
@@ -136,8 +154,9 @@ def _smb_conf(base: pathlib.Path, share: pathlib.Path) -> pathlib.Path:
 
 def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
               work: pathlib.Path, log, reset_base: bool = True,
-              memory_mb: int = 4096) -> bool:
-    """Baut die Updates in `wim` ein. Gibt True zurück, wenn wim ersetzt wurde."""
+              memory_mb: int = 4096, set_edition: str | None = None) -> dict:
+    """Baut Updates in `wim` ein und stellt optional die Edition um.
+    Rückgabe: {"edition": "OK" | "SKIP" | None}"""
     missing = tools_missing()
     if missing:
         raise builder.BuildError(f"Für die Update-Integration fehlt: {', '.join(missing)}")
@@ -168,7 +187,8 @@ def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
     (pe / "sources").mkdir()
     pe_wim = pe / "sources" / "boot.wim"
     builder.run(["wimexport", boot_wim, "1", pe_wim, "--boot"], log, quiet=True)
-    (sv / "run.cmd").write_bytes(_run_cmd(password, lcu_main, extra_main, reset_base).encode("ascii"))
+    (sv / "run.cmd").write_bytes(_run_cmd(password, lcu_main, extra_main,
+                                                  reset_base and bool(updates), set_edition).encode("ascii"))
     (sv / "winpeshl.ini").write_bytes(WINPESHL.encode("ascii"))
     builder.run(["wimupdate", pe_wim, "1",
                  f"--command=add '{sv / 'run.cmd'}' '/clawlite/run.cmd'"], log, quiet=True)
@@ -259,10 +279,14 @@ def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
     if done != "OK" or not (share / "out.wim").exists():
         raise builder.BuildError("Update-Integration fehlgeschlagen" +
                                  ("" if done else " (WinPE hat sich nicht gemeldet – Netzwerk/SMB?)"))
+    edition = None
+    if set_edition:
+        ef = share / "edition.txt"
+        edition = ef.read_text(errors="replace").strip() if ef.exists() else "SKIP"
     mins = (time.time() - t0) / 60
     (share / "install.wim").unlink(missing_ok=True)
     wim.unlink()
     shutil.move(share / "out.wim", wim)
     shutil.rmtree(sv, ignore_errors=True)
-    log(f"  ✓ Updates eingebaut ({mins:.0f} min)")
-    return True
+    log(f"  ✓ WinPE-Durchlauf fertig ({mins:.0f} min)")
+    return {"edition": edition}

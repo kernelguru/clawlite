@@ -121,6 +121,24 @@ def pick_edition(eds: list[dict], wanted: str | None) -> dict:
     return max(eds, key=score)
 
 
+EDITION_NAMES = {
+    "IoTEnterpriseS": "Windows 11 IoT Enterprise LTSC",
+    "EnterpriseS": "Windows 11 Enterprise LTSC",
+}
+
+
+def set_wim_edition(wim: pathlib.Path, edition: str, log):
+    """WIM-Metadaten an die neue Edition anpassen – Setup prüft den Key gegen EDITIONID."""
+    name = EDITION_NAMES.get(edition, f"Windows 11 {edition}")
+    run(["wiminfo", wim, "1",
+         "--image-property", f"NAME={name}",
+         "--image-property", f"DESCRIPTION={name}",
+         "--image-property", f"DISPLAYNAME={name}",
+         "--image-property", f"DISPLAYDESCRIPTION={name}",
+         "--image-property", f"FLAGS={edition}",
+         "--image-property", f"WINDOWS/EDITIONID={edition}"], log)
+
+
 def apply_offline_reg(wim: pathlib.Path, regs: dict[str, str], work: pathlib.Path, log):
     hives = {"SYSTEM": "/Windows/System32/config/SYSTEM",
              "SOFTWARE": "/Windows/System32/config/SOFTWARE"}
@@ -389,17 +407,40 @@ def build(job, opts: dict) -> pathlib.Path:
                 cfg, resolved, tw, c, work, stage_dir, winpe_dir, log,
                 want_updates=bool(opts.get("integrate_updates", True)))
         # Windows-Updates per QEMU/WinPE fest einbauen
+        # Edition umstellen? (Standard: Enterprise LTSC → IoT Enterprise LTSC)
+        conv = opts.get("convert_edition", "auto")
+        src_ed = ed.get("Edition ID", "")
+        target = None
+        if conv == "auto" and src_ed == "EnterpriseS":
+            target = "IoTEnterpriseS"
+        elif conv not in ("auto", "none", "", None) and conv != src_ed:
+            target = conv
+        if target:
+            log(f"  Edition: {src_ed} → {target}")
+
+        # Windows-Updates einbauen / Edition umstellen per QEMU/WinPE
         integrated = []
-        if updates:
-            job.step("Windows-Updates einbauen (QEMU/WinPE)")
+        edition_result = src_ed
+        if updates or target:
+            job.step("WinPE: " + " & ".join(x for x in (
+                "Windows-Updates einbauen" if updates else "",
+                f"Edition → {target}" if target else "") if x))
             try:
-                servicing.integrate(tmp_wim, media, updates, work, log,
-                                    reset_base=opts.get("reset_base", True))
-                integrated = sorted({f"{u['title']}" for u in updates
+                res = servicing.integrate(tmp_wim, media, updates, work, log,
+                                          reset_base=opts.get("reset_base", True),
+                                          set_edition=target)
+                integrated = sorted({u["title"] for u in updates
                                      if not u["title"].startswith("Voraussetzung")})
+                if target and res.get("edition") == "OK":
+                    edition_result = target
+                    set_wim_edition(tmp_wim, target, log)
+                elif target:
+                    msg = f"Edition {target} wurde von DISM nicht angeboten – bleibt {src_ed}"
+                    log("! " + msg)
+                    failed.append(msg)
             except Exception as e:  # noqa: BLE001
-                msg = f"Update-Integration: {e}"
-                log(f"! {msg} – Image bleibt ohne Updates")
+                msg = f"WinPE-Durchlauf: {e}"
+                log(f"! {msg} – Image bleibt ohne Updates/Umstellung")
                 failed.append(msg)
                 if not tmp_wim.exists():
                     raise
@@ -444,6 +485,7 @@ def build(job, opts: dict) -> pathlib.Path:
             "built": time.strftime("%Y-%m-%d %H:%M"),
             "failed": failed,
             "updates": integrated,
+            "edition_id": edition_result,
         }
         (setup_dir / "config.json").write_text(json.dumps(conf, indent=2, ensure_ascii=False),
                                                encoding="utf-8")
@@ -490,7 +532,8 @@ def build(job, opts: dict) -> pathlib.Path:
                 "-o", out, media]
         run(cmd, log)
         (out.with_suffix(".json")).write_text(json.dumps({
-            **conf, "iso": iso.name, "edition": ed.get("Name"),
+            **conf, "iso": iso.name,
+            "edition": EDITION_NAMES.get(edition_result, ed.get("Name")),
             "fingerprint": sources.fingerprint(resolved, cfg),
             "size": out.stat().st_size,
         }, indent=2, ensure_ascii=False), encoding="utf-8")

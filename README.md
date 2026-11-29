@@ -24,6 +24,9 @@ die automatisch frisch aus dem Netz geladen werden.
    bootet dafür das WinPE aus der ISO selbst in **QEMU**, stellt die Dateien per Samba
    bereit und lässt **echtes DISM** die Updates einspielen und aufräumen (`/ResetBase`).
    Keine Windows-VM, keine Zusatzlizenz. Schlägt das fehl, wird ohne Updates weitergebaut.
+   Im selben Durchlauf wird eine **Enterprise LTSC** (z. B. die deutsche ISO) per
+   `DISM /Set-Edition` in **IoT Enterprise LTSC** umgewandelt – sofern DISM die Edition
+   als Ziel anbietet. Die WIM-Metadaten werden angepasst, damit der IoT-Key im Setup passt.
 6. `autounattend.xml` (lokales Konto, kein MS-Konto, deutsch) + Setup-Skripte.
 7. Image als ESD/LZMS komprimieren, ISO mit UEFI-Boot bauen (ohne „Press any key“).
 

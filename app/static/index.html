@@ -112,6 +112,11 @@
         <option value="esd">ESD/LZMS – kleinste ISO (Build langsamer)</option>
         <option value="wim">WIM/LZX – schneller</option>
       </select></label>
+    <label class="f">Edition umstellen
+      <select id="convert_edition">
+        <option value="auto">Enterprise LTSC → IoT Enterprise LTSC (automatisch)</option>
+        <option value="none">nicht umstellen</option>
+      </select></label>
     <label class="f">Edition (Regex, leer = automatisch IoT LTSC)<input type="text" id="edition" placeholder="IoT Enterprise LTSC"></label>
   </div>
   <div class="row" style="margin-top:12px">
@@ -293,7 +298,7 @@ async function startBuild() {
   if ($('#wipe_disk').checked && !confirm('Die Installation löscht dann Datenträger 0 ohne Rückfrage. Sicher?')) return;
   if (state.tweaks.includes('defender_off') && !confirm('Defender wird komplett deaktiviert. Fortfahren?')) return;
   const opts = { iso: state.iso, profile: state.profile, tweaks: state.tweaks };
-  for (const k of ['username', 'password', 'computername', 'product_key', 'compression', 'edition']) opts[k] = $('#' + k).value.trim();
+  for (const k of ['username', 'password', 'computername', 'product_key', 'compression', 'edition', 'convert_edition']) opts[k] = $('#' + k).value.trim();
   for (const k of ['no_prompt', 'strict', 'wipe_disk', 'integrate_updates', 'reset_base']) opts[k] = $('#' + k).checked;
   try { const r = await api('/api/builds', { method: 'POST', body: JSON.stringify(opts), headers: { 'content-type': 'application/json' } });
         job = r.id; since = 0; $('#log').innerHTML = ''; poll() }
@@ -341,7 +346,7 @@ async function delOut(n) { if (confirm(`${n} löschen?`)) { await api('/api/outp
 const saved = store.get('form') || {};
 for (const [k, v] of Object.entries(saved)) { const el = $('#' + k); if (el) el.type === 'checkbox' ? el.checked = v : el.value = v }
 document.querySelectorAll('input:not([type=password]):not([type=file]):not([name=iso]), select').forEach(el => el.addEventListener('change', () => {
-  const f = {}; for (const k of ['username', 'computername', 'compression', 'edition', 'no_prompt', 'strict', 'integrate_updates', 'reset_base']) {
+  const f = {}; for (const k of ['username', 'computername', 'compression', 'edition', 'convert_edition', 'no_prompt', 'strict', 'integrate_updates', 'reset_base']) {
     const e = $('#' + k); f[k] = e.type === 'checkbox' ? e.checked : e.value } store.set('form', f) }));
 Promise.all([loadStatus(), loadIsos(), pollDownloads(), loadProfiles(), loadSources(), loadOutputs(), resumeJob()]).catch(e => console.error(e));
 </script>

@@ -69,3 +69,18 @@ jobs:
           print("smbd läuft und lauscht auf 127.0.0.1:445")
           p.terminate()
           '
+
+      - name: WIM-Edition umschreiben testen
+        if: github.event_name != 'pull_request'
+        run: |
+          docker run --rm --entrypoint python ghcr.io/${{ github.repository }}:sha-${GITHUB_SHA::7} -c '
+          import pathlib, subprocess
+          from app import builder
+          d = pathlib.Path("/tmp/w"); (d / "src").mkdir(parents=True); (d / "src" / "a.txt").write_text("x")
+          w = d / "t.wim"
+          subprocess.run(["wimcapture", str(d / "src"), str(w), "Windows 11 Enterprise LTSC"], check=True)
+          builder.set_wim_edition(w, "IoTEnterpriseS", print)
+          xml = subprocess.run(["wiminfo", str(w), "--xml"], capture_output=True).stdout.decode("utf-16-le", "replace")
+          assert "<EDITIONID>IoTEnterpriseS</EDITIONID>" in xml and "<FLAGS>IoTEnterpriseS</FLAGS>" in xml, xml
+          print("EDITIONID/FLAGS ok")
+          '
