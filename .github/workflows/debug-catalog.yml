@@ -13,13 +13,10 @@ jobs:
           from app import settings; settings.init()
           from app import sources
           cfg = sources.load_config()
+          src = next(s for s in cfg["sources"] if s["id"] == "win-dotnet")
+          r = sources.resolve_source(src)
+          item = sources.Item(**r["items"][0])
           with sources._client() as c:
-              rows = sources._catalog_search(c, "Cumulative Update for Windows 11 Version 24H2 for x64-based Systems")
-              print("Treffer:", len(rows))
-              for r in rows[:12]: print(" ", r["date"], r["title"])
-              for s in cfg["sources"]:
-                  if s["type"] == "ms_catalog":
-                      r = sources.resolve_source(s, c)
-                      print("\n##", s["id"], "ok" if r["ok"] else r["error"])
-                      for i in r["items"]: print("  ", i["title"], "|", i["filename"], "|", i["install_args"])
+              p = sources.download(item, c, print)
+          print("OK", p, p.stat().st_size)
           PY
