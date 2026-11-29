@@ -9,7 +9,13 @@ os.environ.setdefault("DATA_DIR", "/data")
 from app import settings  # noqa: E402
 
 settings.init()
-settings.SOURCES_FILE.write_text("sources: []\nwinget_packages: []\n")
+import yaml  # noqa: E402
+
+# Nur die Update-Quellen aus E2E_SOURCES (z. B. "win-dotnet"), keine Treiber
+wanted = [x for x in os.environ.get("E2E_SOURCES", "").split(",") if x]
+defaults = yaml.safe_load((settings.DEFAULTS / "sources.yaml").read_text())
+srcs = [s for s in defaults["sources"] if s["id"] in wanted]
+settings.SOURCES_FILE.write_text(yaml.safe_dump({"sources": srcs, "winget_packages": []}))
 from app import builder, jobs  # noqa: E402
 
 
@@ -34,7 +40,7 @@ def shots():
 
 threading.Thread(target=shots, daemon=True).start()
 iso = sys.argv[1]
-opts = {"iso": iso, "profile": "safe", "integrate_updates": False,
+opts = {"iso": iso, "profile": "safe", "integrate_updates": bool(wanted),
         "convert_edition": os.environ.get("E2E_EDITION", "IoTEnterpriseS"), "compression": "wim"}
 job = Job(opts)
 out = builder.build(job, opts)

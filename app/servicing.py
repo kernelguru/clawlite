@@ -93,26 +93,19 @@ def _run_cmd(password: str, lcu: list[str], extra: list[str], reset_base: bool,
     lines = [
         "@echo off",
         "setlocal",
-        "mode COM1 baud=115200 parity=n data=8 stop=1 >nul 2>&1",
-        "echo [pe] run.cmd gestartet> COM1",
         "wpeinit",
-        "echo [pe] wpeinit fertig> COM1",
         "wpeutil DisableFirewall >nul 2>&1",
-        "ipconfig > COM1 2>&1",
         # Netzwerk abwarten: net use wiederholen (Ping auf 10.0.2.2 klappt mit QEMU-User-Net nicht)
         "set n=0",
         ":waitnet",
         "set /a n+=1",
         "echo [clawlite] Verbinde mit \\\\10.0.2.2\\work (Versuch %n%) ...",
-        "echo [pe] net use Versuch %n%> COM1",
         f"net use Z: \\\\10.0.2.2\\work {password} /user:{SMB_USER} /persistent:no > X:\\nu.txt 2>&1 && goto net",
         "type X:\\nu.txt",
-        "type X:\\nu.txt > COM1",
         "if %n% geq 40 goto bye",
         "ping -n 6 127.0.0.1 >nul",
         "goto waitnet",
         ":net",
-        "echo [pe] Freigabe verbunden> COM1",
         "set L=Z:\\log.txt",
         "echo [clawlite] WinPE gestartet >> %L%",
         "(echo select disk 0& echo clean& echo create partition primary& echo format fs=ntfs quick label=work& echo assign letter=W) > X:\\dp.txt",
@@ -124,16 +117,21 @@ def _run_cmd(password: str, lcu: list[str], extra: list[str], reset_base: bool,
         "echo [clawlite] Image einhaengen >> %L%",
         "dism /English /Mount-Image /ImageFile:W:\\install.wim /Index:1 /MountDir:W:\\mount /ScratchDir:W:\\scratch >> %L% 2>&1 || goto fail",
     ]
+    # Das Setup-WinPE hat kein vollständiges DISM (Paket-Installation → 0x80004002).
+    # Für alle Servicing-Schritte daher das DISM aus dem eingehängten Image nehmen.
+    lines += [
+        "set DX=W:\\mount\\Windows\\System32\\Dism.exe",
+        "if not exist %DX% set DX=dism",
+        "echo [clawlite] DISM fuer Servicing: %DX% >> %L%",
+    ]
     if set_edition:
         # Edition offline umstellen (z. B. Enterprise LTSC → IoT Enterprise LTSC).
         # Wird die Ziel-Edition nicht angeboten, bleibt die bisherige – kein Abbruch.
         lines += [
             "echo [clawlite] moegliche Ziel-Editionen: >> %L%",
-            "dism /English /Image:W:\\mount /Get-TargetEditions > X:\\te.txt 2>&1",
-            "type X:\\te.txt >> %L%",
-            f'findstr /r /i /c:"Target Edition : {set_edition}$" /c:"Target Edition : {set_edition} *$" X:\\te.txt >nul || goto noedition',
+            "%DX% /English /Image:W:\\mount /Get-TargetEditions >> %L% 2>&1",
             f"echo [clawlite] Edition umstellen auf {set_edition} >> %L%",
-            f"dism /English /Image:W:\\mount /Set-Edition:{set_edition} /ScratchDir:W:\\scratch >> %L% 2>&1 || goto noedition",
+            f"%DX% /English /Image:W:\\mount /Set-Edition:{set_edition} /ScratchDir:W:\\scratch >> %L% 2>&1 || goto noedition",
             "echo OK> Z:\\edition.txt",
             "goto editiondone",
             ":noedition",
@@ -146,12 +144,12 @@ def _run_cmd(password: str, lcu: list[str], extra: list[str], reset_base: bool,
     for name in lcu + extra:
         lines += [
             f"echo [clawlite] Update: {name} >> %L%",
-            f"dism /English /Image:W:\\mount /Add-Package /PackagePath:W:\\updates\\{name} /ScratchDir:W:\\scratch >> %L% 2>&1 || goto fail",
+            f"%DX% /English /Image:W:\\mount /Add-Package /PackagePath:W:\\updates\\{name} /ScratchDir:W:\\scratch >> %L% 2>&1 || goto fail",
         ]
     if reset_base:
         lines += [
             "echo [clawlite] Komponentenbereinigung (ResetBase) >> %L%",
-            "dism /English /Image:W:\\mount /Cleanup-Image /StartComponentCleanup /ResetBase /ScratchDir:W:\\scratch >> %L% 2>&1",
+            "%DX% /English /Image:W:\\mount /Cleanup-Image /StartComponentCleanup /ResetBase /ScratchDir:W:\\scratch >> %L% 2>&1",
         ]
     lines += [
         "echo [clawlite] Image speichern >> %L%",
@@ -167,7 +165,6 @@ def _run_cmd(password: str, lcu: list[str], extra: list[str], reset_base: bool,
         "dism /English /Unmount-Image /MountDir:W:\\mount /Discard >nul 2>&1",
         "echo FAIL> Z:\\done.txt",
         ":bye",
-        "echo [pe] Ende - fahre herunter> COM1",
         "net use Z: /delete /y >nul 2>&1",
         "wpeutil shutdown",
     ]

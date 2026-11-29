@@ -50,7 +50,7 @@ jobs:
 
       - name: Build mit WinPE-Durchlauf
         run: |
-          docker run --rm --device /dev/kvm -e KEEP_WORK=1 -e PYTHONPATH=/srv \
+          docker run --rm --device /dev/kvm -e KEEP_WORK=1 -e PYTHONPATH=/srv -e E2E_SOURCES=win-dotnet \
             -v /mnt/data:/data -v $PWD/tests:/tests -w /srv \
             --entrypoint python clawlite:e2e /tests/e2e.py eval.iso
 
