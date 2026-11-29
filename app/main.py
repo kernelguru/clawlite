@@ -180,6 +180,14 @@ def job_status(job_id: str, since: int = 0):
     return j.to_dict(since)
 
 
+@app.get("/api/vm-screen")
+def vm_screen():
+    p = settings.STATE / "vm-screen.png"
+    if not p.exists():
+        raise HTTPException(404, "Noch kein Bildschirmfoto")
+    return FileResponse(p, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/outputs")
 def outputs():
     out = []

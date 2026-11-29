@@ -9,6 +9,7 @@ services:
       - /dev/kvm:/dev/kvm
     ports:
       - "8080:8080"
+      # - "5900:5900"         # VNC auf die WinPE-VM (mit VM_VNC=true)
     volumes:
       - ./data:/data      # ISOs, Cache, fertige Builds – mind. 30 GB frei (mit Updates ~60 GB)
     environment:
@@ -16,3 +17,4 @@ services:
       - AUTO_CHECK_HOURS=24   # täglich nach neuen Treibern schauen (0 = aus)
       - AUTO_BUILD=false      # true = bei neuen Versionen automatisch neu bauen
       - KEEP_OUTPUTS=3        # so viele fertige ISOs behalten
+      # - VM_VNC=true         # WinPE-VM per VNC beobachten (Port 5900 oben freigeben)

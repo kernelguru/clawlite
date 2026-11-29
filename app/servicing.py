@@ -33,6 +33,56 @@ def tools_missing() -> list[str]:
             if not shutil.which(t)]
 
 
+SCREEN_PNG = None  # wird in integrate() gesetzt
+
+
+def _ppm_to_png(ppm: bytes) -> bytes:
+    """Minimaler PPM(P6)→PNG-Konverter ohne Zusatzpakete."""
+    import struct
+    import zlib
+    parts, i = [], 0
+    while len(parts) < 4:                      # Magic, Breite, Höhe, Maxval
+        while ppm[i:i + 1].isspace():
+            i += 1
+        if ppm[i:i + 1] == b"#":
+            i = ppm.index(b"\n", i) + 1
+            continue
+        j = i
+        while not ppm[j:j + 1].isspace():
+            j += 1
+        parts.append(ppm[i:j])
+        i = j
+    i += 1
+    w, h = int(parts[1]), int(parts[2])
+    data = ppm[i:i + w * h * 3]
+    raw = b"".join(b"\x00" + data[y * w * 3:(y + 1) * w * 3] for y in range(h))
+
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
+
+
+def screenshot(sock: pathlib.Path, ppm: pathlib.Path) -> None:
+    """Bildschirm der VM über den QEMU-Monitor abgreifen → STATE/vm-screen.png"""
+    import socket
+    from . import settings
+    try:
+        ppm.unlink(missing_ok=True)
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(5)
+            s.connect(str(sock))
+            s.sendall(f"screendump {ppm}\n".encode())
+            time.sleep(1.5)
+        if ppm.exists() and ppm.stat().st_size > 100:
+            png = _ppm_to_png(ppm.read_bytes())
+            tmp = settings.STATE / "vm-screen.png.tmp"
+            tmp.write_bytes(png)
+            tmp.replace(settings.STATE / "vm-screen.png")
+    except Exception:  # noqa: BLE001 – Diagnose darf den Build nie stören
+        pass
+
+
 def _crlf(text: str) -> bytes:
     return text.replace("\r\n", "\n").replace("\n", "\r\n").encode("ascii")
 
@@ -48,7 +98,9 @@ def _run_cmd(password: str, lcu: list[str], extra: list[str], reset_base: bool,
         "set n=0",
         ":waitnet",
         "set /a n+=1",
-        f"net use Z: \\\\10.0.2.2\\work {password} /user:{SMB_USER} /persistent:no >nul 2>&1 && goto net",
+        "echo [clawlite] Verbinde mit \\\\10.0.2.2\\work (Versuch %n%) ...",
+        "ipconfig | findstr /i IPv4",
+        f"net use Z: \\\\10.0.2.2\\work {password} /user:{SMB_USER} /persistent:no && goto net",
         "if %n% geq 40 goto bye",
         "ping -n 6 127.0.0.1 >nul",
         "goto waitnet",
@@ -138,6 +190,7 @@ def _smb_conf(base: pathlib.Path, share: pathlib.Path) -> pathlib.Path:
   pid directory = {st / 'pid'}
   log file = {st / 'log' / 'smbd.log'}
   max log size = 1000
+  log level = 2 auth_audit:3
   load printers = no
   printing = bsd
   printcap name = /dev/null
@@ -178,6 +231,8 @@ def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
     password = secrets.token_hex(12)
 
     # 1 ─ WinPE-Boot-ISO
+    from . import settings
+    (settings.STATE / "vm-screen.png").unlink(missing_ok=True)
     log("  WinPE vorbereiten")
     pe.mkdir(parents=True)
     for rel in ("bootmgr", "boot"):
@@ -237,8 +292,11 @@ def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
            "-drive", f"file={disk},format=qcow2,if=ide,index=0,cache=unsafe",
            "-drive", f"file={pe_iso},media=cdrom,if=ide,index=2,readonly=on",
            "-boot", "d", "-netdev", "user,id=n0", "-device", "e1000,netdev=n0",
-           "-display", "none", "-vga", "std", "-no-reboot", "-monitor", "none",
-           "-serial", "none"]
+           "-display", "none", "-vga", "std", "-no-reboot",
+           "-monitor", f"unix:{sv / 'mon.sock'},server,nowait", "-serial", "none"]
+    if os.environ.get("VM_VNC", "").lower() in ("1", "true", "yes"):
+        cmd += ["-vnc", "0.0.0.0:0"]   # Port 5900
+        log("  VNC aktiv: <host>:5900")
     timeout = (4 if kvm else 30) * 3600
     log(f"  QEMU startet ({'KVM' if kvm else 'ohne KVM – sehr langsam!'}, {cpus} CPUs, {memory_mb} MB)")
     logf = share / "log.txt"
@@ -246,8 +304,25 @@ def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
     q = subprocess.Popen([str(c) for c in cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     try:
         last_progress = 0.0
+        smblog = sv / "samba" / "log" / "smbd.log"
+        smb_pos, last_shot, warned = 0, 0.0, False
         while q.poll() is None:
             time.sleep(3)
+            if time.time() - last_shot > 15:
+                last_shot = time.time()
+                screenshot(sv / "mon.sock", sv / "screen.ppm")
+            if smblog.exists():
+                sdata = smblog.read_bytes()
+                if len(sdata) > smb_pos:
+                    for raw in sdata[smb_pos:].splitlines():
+                        line = raw.decode("utf-8", "replace").strip()
+                        if any(k in line for k in ("NT_STATUS", "Auth:", "connect to service",
+                                                   "failed", "denied", "Error", "signing")):
+                            log("  smb: " + line[:240])
+                    smb_pos = len(sdata)
+            if not warned and not logf.exists() and time.time() - t0 > 600:
+                warned = True
+                log("! Nach 10 Minuten noch keine Meldung aus WinPE – siehe VM-Bildschirm in der Oberfläche")
             if time.time() - t0 > timeout:
                 q.kill()
                 raise builder.BuildError("Zeitüberschreitung bei der Update-Integration")
