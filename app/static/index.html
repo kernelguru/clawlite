@@ -123,6 +123,7 @@
     <label class="row muted"><input type="checkbox" id="integrate_updates" checked> Windows-Updates fest einbauen</label>
     <label class="row muted"><input type="checkbox" id="reset_base" checked> Komponenten bereinigen (/ResetBase – kleiner, Updates nicht deinstallierbar)</label>
     <label class="row muted"><input type="checkbox" id="no_prompt" checked> Kein „Press any key“ beim Booten</label>
+    <label class="row muted"><input type="checkbox" id="fat32"> FAT32-kompatibel (Image > 4 GB als WIM splitten, ISO größer)</label>
     <label class="row muted"><input type="checkbox" id="strict"> Abbrechen, wenn eine Quelle fehlt</label>
     <label class="row bad"><input type="checkbox" id="wipe_disk"> Datenträger 0 automatisch löschen</label>
   </div>
@@ -279,7 +280,10 @@ async function loadSources() {
     if (x) st = x.ok ? `<span class="ok">✓ ${x.items.length} Paket(e)</span> <span class="muted">· ${ago(x.checked)}</span>`
                      : `<span class="bad">✗ ${esc(x.error)}</span>`;
     const items = x && x.ok && x.items.length ? `<details><summary>Versionen</summary><ul class="items">${
-      x.items.map(i => `<li><span>${esc(i.title)}</span> ${esc(i.version)} <span class="muted">${esc(i.release)}${i.sha256 ? ' · SHA-256' : ''}${i.winpe ? ' · WinPE' : ''}</span></li>`).join('')}</ul></details>` : '';
+      x.items.map(i => `<li><label class="row" style="gap:6px;flex-wrap:nowrap">
+        <input type="checkbox" ${i.excluded ? '' : 'checked'} onchange="toggleItem('${esc(s.id)}', this.dataset.t, this.checked)" data-t="${esc(i.title)}">
+        <span style="${i.excluded ? 'text-decoration:line-through;opacity:.5' : ''}"><span>${esc(i.title)}</span> ${esc(i.version)}
+        <span class="muted">${esc(i.release)}${i.sha256 ? ' · SHA-256' : ''}${i.winpe ? ' · WinPE' : ''}</span></span></label></li>`).join('')}</ul></details>` : '';
     return `<tr><td><input type="checkbox" ${s.enabled !== false ? 'checked' : ''} onchange="toggleSrc('${esc(s.id)}', this.checked)"></td>
       <td><b>${esc(s.name || s.id)}</b>${items}</td><td class="hide-sm mono muted">${esc(s.type)}</td>
       <td>${st}</td><td style="text-align:right"><button onclick="testSrc('${esc(s.id)}', this)">Test</button></td></tr>`;
@@ -288,6 +292,13 @@ async function loadSources() {
   $('#wingetinfo').innerHTML = wp.length ? `Beim ersten Login per winget: <span class="mono">${wp.map(esc).join(', ')}</span> <span class="muted">(im YAML änderbar)</span>` : '';
 }
 async function toggleSrc(id, on) { try { await api(`/api/sources/${encodeURIComponent(id)}/enabled?enabled=${on}`, { method: 'POST' }) } catch (e) { alert(e.message) } loadSources() }
+async function toggleItem(id, title, on) {
+  const open = [...document.querySelectorAll('#srcs details')].map(d => d.open);
+  try { await api(`/api/sources/${encodeURIComponent(id)}/item`, { method: 'POST', body: JSON.stringify({ title, enabled: on }), headers: { 'content-type': 'application/json' } }) }
+  catch (e) { alert(e.message) }
+  await loadSources();
+  document.querySelectorAll('#srcs details').forEach((d, i) => d.open = !!open[i]);
+}
 async function testSrc(id, b) { b.disabled = true; b.textContent = '…'; try { await api(`/api/sources/${encodeURIComponent(id)}/check`, { method: 'POST' }) } catch (e) { alert(e.message) } loadSources() }
 async function checkAll(b) { b.disabled = true; b.textContent = 'prüfe …'; try { await api('/api/sources/check', { method: 'POST' }) } catch (e) { alert(e.message) } b.disabled = false; b.textContent = 'Alle prüfen'; loadSources() }
 function toggleEditor() { $('#editor').hidden = !$('#editor').hidden }
@@ -306,7 +317,7 @@ async function startBuild() {
   if (state.tweaks.includes('defender_off') && !confirm('Defender wird komplett deaktiviert. Fortfahren?')) return;
   const opts = { iso: state.iso, profile: state.profile, tweaks: state.tweaks };
   for (const k of ['username', 'password', 'computername', 'product_key', 'compression', 'edition', 'convert_edition']) opts[k] = $('#' + k).value.trim();
-  for (const k of ['no_prompt', 'strict', 'wipe_disk', 'integrate_updates', 'reset_base']) opts[k] = $('#' + k).checked;
+  for (const k of ['no_prompt', 'strict', 'wipe_disk', 'integrate_updates', 'reset_base', 'fat32']) opts[k] = $('#' + k).checked;
   try { const r = await api('/api/builds', { method: 'POST', body: JSON.stringify(opts), headers: { 'content-type': 'application/json' } });
         job = r.id; since = 0; $('#log').innerHTML = ''; poll() }
   catch (e) { alert(e.message) }
@@ -363,7 +374,7 @@ async function delOut(n) { if (confirm(`${n} löschen?`)) { await api('/api/outp
 const saved = store.get('form') || {};
 for (const [k, v] of Object.entries(saved)) { const el = $('#' + k); if (el) el.type === 'checkbox' ? el.checked = v : el.value = v }
 document.querySelectorAll('input:not([type=password]):not([type=file]):not([name=iso]), select').forEach(el => el.addEventListener('change', () => {
-  const f = {}; for (const k of ['username', 'computername', 'compression', 'edition', 'convert_edition', 'no_prompt', 'strict', 'integrate_updates', 'reset_base']) {
+  const f = {}; for (const k of ['username', 'computername', 'compression', 'edition', 'convert_edition', 'no_prompt', 'strict', 'integrate_updates', 'reset_base', 'fat32']) {
     const e = $('#' + k); f[k] = e.type === 'checkbox' ? e.checked : e.value } store.set('form', f) }));
 Promise.all([loadStatus(), loadIsos(), pollDownloads(), loadProfiles(), loadSources(), loadOutputs(), loadLastJob()]).catch(e => console.error(e));
 </script>

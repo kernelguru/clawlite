@@ -36,6 +36,7 @@ class Item:
     mode: str = "auto"
     install_args: str | None = None
     winpe: bool = False
+    excluded: bool = False          # per exclude abgewählt – wird angezeigt, aber nicht gebaut
 
 
 # --------------------------------------------------------------- YAML
@@ -66,6 +67,60 @@ def validate_config_text(text: str) -> dict:
 def save_config_text(text: str) -> None:
     validate_config_text(text)
     settings.SOURCES_FILE.write_text(text, encoding="utf-8")
+
+
+def set_item_excluded(source_id: str, title: str, excluded: bool) -> None:
+    """Einzelnes Paket einer Quelle ab-/anwählen (exclude-Liste), Kommentare bleiben erhalten."""
+    import json as _json
+    text = settings.SOURCES_FILE.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    cfg = yaml.safe_load(text) or {}
+    src = next((x for x in cfg.get("sources", []) if x.get("id") == source_id), None)
+    if src is None:
+        raise KeyError(source_id)
+    current = list(src.get("exclude") or [])
+    if excluded and title not in current:
+        current.append(title)
+    if not excluded:
+        current = [t for t in current if t != title]
+    new_line = "exclude: " + _json.dumps(current, ensure_ascii=False)
+    start = end = None
+    for i, line in enumerate(lines):
+        m = re.match(r"^\s*-\s*id:\s*(\S+)", line)
+        if m:
+            if start is not None:
+                end = i
+                break
+            if m.group(1).strip("'\"") == source_id:
+                start = i
+        elif start is not None and re.match(r"^\S", line):   # nächster Top-Level-Abschnitt
+            end = i
+            break
+    if start is None:
+        raise KeyError(source_id)
+    end = end if end is not None else len(lines)
+    indent = None
+    for i in range(start + 1, end):
+        m = re.match(r"^(\s+)exclude:", lines[i])
+        if m:
+            # mehrzeilige Liste darunter entfernen
+            j = i + 1
+            while j < end and re.match(r"^\s+-\s", lines[j]) and \
+                    len(lines[j]) - len(lines[j].lstrip()) > len(m.group(1)):
+                j += 1
+            lines[i:j] = [m.group(1) + new_line]
+            break
+        if indent is None and re.match(r"^\s+\w+:", lines[i]):
+            indent = re.match(r"^(\s+)", lines[i]).group(1)
+    else:
+        lines.insert(start + 1, (indent or "    ") + new_line)
+    save_config_text("\n".join(lines) + "\n")
+    # zwischengespeicherten Status anpassen, damit die Oberfläche es sofort zeigt
+    res = load_resolved()
+    for it in res.get(source_id, {}).get("items", []):
+        if it.get("title") == title:
+            it["excluded"] = excluded
+    RESOLVED_FILE.write_text(json.dumps(res, indent=2), encoding="utf-8")
 
 
 def set_enabled(source_id: str, enabled: bool) -> None:
@@ -117,7 +172,7 @@ def resolve_msi(src: dict, c: httpx.Client) -> list[Item]:
     for cat in dl.get("type_title", []) or []:
         for e in dl.get(cat) or []:
             title = (e.get("download_title") or "").strip()
-            if not title or (include and title not in include) or title in exclude:
+            if not title or (include and title not in include):
                 continue
             if os_filter and e.get("os") and e["os"] != os_filter:
                 continue
@@ -147,7 +202,7 @@ def resolve_msi(src: dict, c: httpx.Client) -> list[Item]:
             category=cat, sha256=sha, size=size,
             release=e.get("download_release") or "",
             mode=src.get("mode", "auto"), install_args=_args_for(src, title),
-            winpe=cat in winpe_cats,
+            winpe=cat in winpe_cats, excluded=title in exclude,
         ))
     return items
 

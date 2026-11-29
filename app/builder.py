@@ -283,6 +283,8 @@ def collect_packages(cfg, resolved, tw, c, work, stage_dir, winpe_dir, log,
         ok = True
         for d in r["items"]:
             item = Item(**d)
+            if item.excluded:
+                continue
             if item.title in skip:
                 log(f"  – übersprungen: {item.title}")
                 continue
@@ -588,7 +590,9 @@ def build(job, opts: dict) -> pathlib.Path:
         # Windows entpackt es in SetupComplete mit dem eingebauten tar.exe.
         job.step("Paket packen")
         zpath = setup_dir / "payload.zip"
-        with zipfile.ZipFile(zpath, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
+        # Deflate: Treiber schrumpfen deutlich; tar.exe unter Windows entpackt das nativ
+        with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED, compresslevel=6,
+                             allowZip64=True) as z:
             for f in sorted(stage_dir.rglob("*")):
                 if f.is_file():
                     z.write(f, f.relative_to(stage_dir).as_posix())
@@ -630,7 +634,10 @@ def build(job, opts: dict) -> pathlib.Path:
             run(["wimexport", tmp_wim, "1", final, "--compress=LZX"], log)
         (work / "checkpoint.json").unlink(missing_ok=True)   # ab hier nicht mehr fortsetzbar
         tmp_wim.unlink()
-        if final.stat().st_size > FAT32_LIMIT:
+        if final.stat().st_size > FAT32_LIMIT and not opts.get("fat32"):
+            log(f"  {final.name} ist {final.stat().st_size / 1e9:.2f} GB – USB-Stick mit Rufus (NTFS) "
+                "oder Ventoy (exFAT) erstellen; für FAT32 die Option „FAT32-kompatibel“ wählen")
+        elif final.stat().st_size > FAT32_LIMIT:
             log("  Datei > 4 GB → wird für FAT32-USB-Sticks gesplittet (install.swm)")
             if final.suffix == ".esd":
                 wim = media / "sources" / "install.wim"

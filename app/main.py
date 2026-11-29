@@ -152,6 +152,18 @@ def toggle_source(sid: str, enabled: bool):
     return {"ok": True}
 
 
+@app.post("/api/sources/{sid}/item")
+async def toggle_item(sid: str, request: Request):
+    body = await request.json()
+    try:
+        sources.set_item_excluded(sid, body["title"], not body.get("enabled", True))
+    except KeyError as e:
+        raise HTTPException(404, "Quelle unbekannt") from e
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return {"ok": True}
+
+
 @app.get("/api/defaults/sources", response_class=PlainTextResponse)
 def default_sources():
     return (settings.DEFAULTS / "sources.yaml").read_text(encoding="utf-8")
