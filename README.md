@@ -21,7 +21,7 @@ die automatisch frisch aus dem Netz geladen werden.
    Unbekannte Installer landen im Desktop-Ordner „Claw – manuell installieren“.
 5. **Windows-Updates fest einbauen:** neuestes kumulatives Update (inkl. Checkpoint-MSUs)
    und .NET-Update aus dem Microsoft Update Catalog laden (SHA-1-geprüft). Der Container
-   bootet dafür das WinPE aus der ISO selbst in **QEMU**, stellt die Dateien per Samba
+   bootet dafür die Wiederherstellungsumgebung (WinRE) aus dem Image selbst in **QEMU**, stellt die Dateien per Samba
    bereit und lässt **echtes DISM** die Updates einspielen und aufräumen (`/ResetBase`).
    Keine Windows-VM, keine Zusatzlizenz. Während der WinPE-Schritt läuft, zeigt die
    Oberfläche Bildschirmfotos und bietet **„Live ansehen“** (noVNC im Browser, über Port 8080). Schlägt das fehl, wird ohne Updates weitergebaut.
