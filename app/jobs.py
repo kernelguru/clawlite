@@ -161,6 +161,9 @@ def busy() -> bool:
 def start(opts: dict, trigger: str = "manuell") -> Job:
     if busy():
         raise RuntimeError("Es läuft bereits ein Build")
+    from . import testvm
+    if testvm.running():
+        raise RuntimeError("Die Test-VM läuft noch – bitte erst herunterfahren")
     job = Job(opts, trigger)
     _jobs[job.id] = job
     LAST_OPTS.write_text(json.dumps(opts, indent=2), encoding="utf-8")

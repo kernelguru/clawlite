@@ -168,6 +168,16 @@
   <div id="outputs" class="muted">–</div>
 </section>
 
+<section>
+  <h2><span class="n">07</span> Test-VM
+    <span class="right"><a class="btn primary" id="tvlive" hidden target="_blank" rel="noopener"
+       href="/novnc/vnc.html?autoconnect=true&amp;resize=scale&amp;reconnect=true&amp;path=api/vnc/ws">Live ansehen</a></span></h2>
+  <div id="tvinfo" class="muted">Starte eine fertige ISO oben mit „In VM testen“. Die VM installiert Windows wie auf der Claw
+    (UEFI, Secure Boot, TPM 2.0) – Claw-spezifische Treiber und MSI Center M greifen dort natürlich nicht.</div>
+  <img id="tvscreen" alt="" hidden style="max-width:100%;border:1px solid var(--line);border-radius:8px;margin-top:10px">
+  <div id="tvdisks" style="margin-top:10px"></div>
+</section>
+
 </main>
 <script>
 const $ = s => document.querySelector(s);
@@ -365,10 +375,51 @@ async function loadOutputs() {
     return `<tr><td><div class="mono">${esc(x.name)}</div>
       <div class="muted">${gb(x.size)} · ${esc(m.edition || '')} · ${drv} Treiber · ${inst} Installer${(m.updates || []).length ? ` · Updates: ${m.updates.map(u => (u.match(/KB\d+/) || [u])[0]).map(esc).join(', ')}` : ''}${man ? ` (${man} manuell)` : ''}
       ${(m.failed || []).length ? ` · <span class="bad">${m.failed.length} fehlgeschlagen</span>` : ''}</div></td>
-      <td style="text-align:right;white-space:nowrap"><a class="btn" href="/api/outputs/${encodeURIComponent(x.name)}">Download</a>
+      <td style="text-align:right;white-space:nowrap"><button onclick="tvStart('${esc(x.name)}')">In VM testen</button>
+      <a class="btn" href="/api/outputs/${encodeURIComponent(x.name)}">Download</a>
       <button class="danger" onclick="delOut('${esc(x.name)}')">✕</button></td></tr>` }).join('') + '</table>';
 }
 async function delOut(n) { if (confirm(`${n} löschen?`)) { await api('/api/outputs/' + encodeURIComponent(n), { method: 'DELETE' }); loadOutputs() } }
+
+// ---------------------------------------------------------------- Test-VM
+let tvTimer = null;
+async function tvStart(iso) {
+  try { await api('/api/testvm/start', { method: 'POST', body: JSON.stringify({ iso }), headers: { 'content-type': 'application/json' } });
+        document.querySelector('#tvinfo').scrollIntoView({ behavior: 'smooth' }); tvPoll() }
+  catch (e) { alert(e.message) }
+}
+async function tvStop(force) {
+  if (force && !confirm('VM hart ausschalten? Nicht gespeicherte Daten in der VM gehen verloren.')) return;
+  try { await api('/api/testvm/stop?force=' + !!force, { method: 'POST' }) } catch (e) { alert(e.message) }
+  tvPoll();
+}
+async function tvDelete(iso) {
+  if (!confirm(`Virtuelle Platte für ${iso} löschen?`)) return;
+  try { await api('/api/testvm/' + encodeURIComponent(iso), { method: 'DELETE' }) } catch (e) { alert(e.message) }
+  tvPoll();
+}
+async function tvPoll() {
+  clearTimeout(tvTimer);
+  const t = await api('/api/testvm');
+  $('#tvlive').hidden = !t.running;
+  $('#tvscreen').hidden = !t.running;
+  if (t.running) {
+    $('#tvscreen').src = '/api/vm-screen?t=' + Date.now();
+    $('#tvinfo').innerHTML = `<span class="pill warn">läuft</span> <span class="mono">${esc(t.iso)}</span>
+      <span class="muted">seit ${ago(t.started)}${t.kvm ? '' : ' · ohne KVM (langsam)'}</span>
+      <button onclick="tvStop(false)">Herunterfahren</button> <button class="danger" onclick="tvStop(true)">Ausschalten</button>
+      <div class="muted" style="margin-top:6px">Fragt Setup nach der Partition: per „Live ansehen“ die leere Platte wählen und „Weiter“.</div>`;
+  } else if (t.missing.length) {
+    $('#tvinfo').innerHTML = `<span class="bad">Für die Test-VM fehlt: ${t.missing.map(esc).join(', ')}</span>`;
+  } else if (t.error) {
+    $('#tvinfo').innerHTML = `<span class="bad">${esc(t.error)}</span>`;
+  }
+  $('#tvdisks').innerHTML = t.disks.length ? '<div class="muted">Virtuelle Platten (bleiben erhalten, VM lässt sich erneut starten):</div><table>' +
+    t.disks.map(d => `<tr><td class="mono">${esc(d.iso)}</td><td class="muted">${gb(d.size)}</td>
+      <td style="text-align:right;white-space:nowrap">${t.running ? '' : `<button onclick="tvStart('${esc(d.iso)}')">Starten</button> `}
+      <button class="danger" onclick="tvDelete('${esc(d.iso)}')">Löschen</button></td></tr>`).join('') + '</table>' : '';
+  if (t.running) tvTimer = setTimeout(tvPoll, 5000);
+}
 
 // ---------------------------------------------------------------- Start
 const saved = store.get('form') || {};
@@ -376,7 +427,7 @@ for (const [k, v] of Object.entries(saved)) { const el = $('#' + k); if (el) el.
 document.querySelectorAll('input:not([type=password]):not([type=file]):not([name=iso]), select').forEach(el => el.addEventListener('change', () => {
   const f = {}; for (const k of ['username', 'computername', 'compression', 'edition', 'convert_edition', 'no_prompt', 'strict', 'integrate_updates', 'reset_base', 'fat32']) {
     const e = $('#' + k); f[k] = e.type === 'checkbox' ? e.checked : e.value } store.set('form', f) }));
-Promise.all([loadStatus(), loadIsos(), pollDownloads(), loadProfiles(), loadSources(), loadOutputs(), loadLastJob()]).catch(e => console.error(e));
+Promise.all([loadStatus(), loadIsos(), pollDownloads(), loadProfiles(), loadSources(), loadOutputs(), loadLastJob(), tvPoll()]).catch(e => console.error(e));
 </script>
 </body>
 </html>

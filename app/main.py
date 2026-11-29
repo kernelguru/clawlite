@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import isofetch, jobs, servicing, settings, sources, tweaks
+from . import isofetch, jobs, servicing, settings, sources, testvm, tweaks
 
 settings.init()
 app = FastAPI(title="clawlite")
@@ -211,6 +211,41 @@ def vm_screen():
     if not p.exists():
         raise HTTPException(404, "Noch kein Bildschirmfoto")
     return FileResponse(p, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+# ------------------------------------------------------------ Test-VM
+
+@app.get("/api/testvm")
+def testvm_status():
+    return testvm.status()
+
+
+@app.post("/api/testvm/start")
+async def testvm_start(request: Request):
+    body = await request.json()
+    try:
+        testvm.start(body["iso"], int(body.get("memory_mb") or 4096))
+    except (RuntimeError, KeyError) as e:
+        raise HTTPException(409, str(e)) from e
+    return testvm.status()
+
+
+@app.post("/api/testvm/stop")
+def testvm_stop(force: bool = False):
+    try:
+        testvm.stop(force)
+    except OSError as e:
+        raise HTTPException(500, f"VM nicht erreichbar: {e}") from e
+    return testvm.status()
+
+
+@app.delete("/api/testvm/{iso}")
+def testvm_delete(iso: str):
+    try:
+        testvm.delete(iso)
+    except RuntimeError as e:
+        raise HTTPException(409, str(e)) from e
+    return testvm.status()
 
 
 @app.get("/api/outputs")

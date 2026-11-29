@@ -150,3 +150,27 @@ jobs:
           print("noVNC + WebSocket-Relay ok")
           q.kill(); u.kill()
           '
+
+      - name: Test-VM (UEFI + Secure Boot + TPM) starten
+        if: github.event_name != 'pull_request'
+        run: |
+          docker run --rm --entrypoint python ghcr.io/${{ github.repository }}:sha-${GITHUB_SHA::7} -c '
+          import subprocess, time
+          from app import settings; settings.init()
+          from app import testvm
+          print("fehlt:", testvm.tools_missing())
+          assert not testvm.tools_missing()
+          (settings.DATA / "e").mkdir(); (settings.DATA / "e" / "x.txt").write_text("x")
+          subprocess.run(["xorriso", "-as", "mkisofs", "-o", str(settings.OUT / "dummy.iso"), str(settings.DATA / "e")], check=True, capture_output=True)
+          testvm.start("dummy.iso", 512)
+          time.sleep(15)
+          st = testvm.status(); print(st)
+          assert st["running"], st
+          png = settings.STATE / "vm-screen.png"
+          assert png.exists(), "kein Bildschirmfoto"
+          print("Bildschirmfoto:", png.stat().st_size, "Bytes")
+          testvm.stop(force=True); time.sleep(2)
+          assert not testvm.running()
+          testvm.delete("dummy.iso")
+          print("Test-VM ok")
+          '
