@@ -61,7 +61,8 @@ jobs:
           sudo cp -r /mnt/data/shots diag/ 2>/dev/null || true
           for f in /mnt/data/work/*/servicing/qemu.log /mnt/data/work/*/servicing/run.cmd \
                    /mnt/data/work/*/servicing/share/log.txt /mnt/data/work/*/servicing/samba/log/smbd.log \
-                   /mnt/data/work/*/servicing/serial.log; do
+                   /mnt/data/work/*/servicing/serial.log /mnt/data/work/*/servicing/dism*.log \
+                   /mnt/data/work/*/servicing/share/dism*.log; do
             [ -f "$f" ] && sudo cp "$f" diag/ || true
           done
           sudo chmod -R a+r diag; ls -la diag

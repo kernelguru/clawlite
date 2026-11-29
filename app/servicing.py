@@ -123,6 +123,9 @@ def _run_cmd(password: str, lcu: list[str], extra: list[str], reset_base: bool,
         "set DX=W:\\mount\\Windows\\System32\\Dism.exe",
         "if not exist %DX% set DX=dism",
         "echo [clawlite] DISM fuer Servicing: %DX% >> %L%",
+        # COM-Proxy für DismHost registrieren – fehlt im Setup-WinPE (→ 0x80004002)
+        "for %%d in (X:\\Windows\\System32\\Dism W:\\mount\\Windows\\System32\\Dism) do "
+        "if exist %%d\\DismCorePS.dll (regsvr32 /s %%d\\DismCorePS.dll && echo [clawlite] registriert: %%d\\DismCorePS.dll >> %L%)",
     ]
     if set_edition:
         # Edition offline umstellen (z. B. Enterprise LTSC → IoT Enterprise LTSC).
@@ -135,6 +138,7 @@ def _run_cmd(password: str, lcu: list[str], extra: list[str], reset_base: bool,
             "echo OK> Z:\\edition.txt",
             "goto editiondone",
             ":noedition",
+            "copy /y X:\\Windows\\Logs\\DISM\\dism.log Z:\\dism-edition.log >nul 2>&1",
             f"echo [clawlite] {set_edition} wird nicht angeboten - Edition bleibt unveraendert >> %L%",
             "echo SKIP> Z:\\edition.txt",
             ":editiondone",
@@ -162,6 +166,7 @@ def _run_cmd(password: str, lcu: list[str], extra: list[str], reset_base: bool,
         "goto bye",
         ":fail",
         "echo [clawlite] FEHLER - Abbruch >> %L%",
+        "copy /y X:\\Windows\\Logs\\DISM\\dism.log Z:\\dism.log >nul 2>&1",
         "dism /English /Unmount-Image /MountDir:W:\\mount /Discard >nul 2>&1",
         "echo FAIL> Z:\\done.txt",
         ":bye",
@@ -386,6 +391,18 @@ def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
         except subprocess.TimeoutExpired:
             smbd.kill()
 
+    for name in ("dism-edition.log", "dism.log"):
+        dl = share / name
+        if dl.exists():
+            text = dl.read_bytes().decode("utf-8", "replace")
+            if "\x00" in text[:200]:
+                text = dl.read_bytes().decode("utf-16-le", "replace")
+            errs = [l.strip() for l in text.splitlines() if ", Error" in l or "failed" in l.lower()]
+            log(f"  {name}: {len(errs)} Fehlerzeilen")
+            for l in errs[-25:]:
+                log("  dism: " + l[:260])
+            if os.environ.get("KEEP_WORK"):
+                shutil.copy2(dl, sv / name)
     done = (share / "done.txt").read_text(errors="replace").strip() if (share / "done.txt").exists() else ""
     if done != "OK" or not (share / "out.wim").exists():
         raise builder.BuildError("Update-Integration fehlgeschlagen" +
