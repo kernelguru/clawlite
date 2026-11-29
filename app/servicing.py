@@ -26,9 +26,10 @@ VNC_DISPLAY = 0          # → TCP 5900, wird von /api/vnc/ws an noVNC durchgere
 
 
 def start_smbd(conf: pathlib.Path) -> subprocess.Popen:
-    """smbd in eigener Session/Prozessgruppe starten: smbd schickt beim Beenden SIGTERM
-    an seine ganze Gruppe – ohne Trennung würde das den Webserver (uvicorn) mit beenden."""
-    return subprocess.Popen(["smbd", "--foreground", "-s", str(conf)],
+    """smbd in eigener Session starten (Popen macht setsid). smbd schickt beim Beenden
+    SIGTERM an seine Prozessgruppe – ohne eigene Session wäre das die des Webservers.
+    --no-process-group bleibt nötig, sonst beendet sich smbd bei geschlossenem stdin."""
+    return subprocess.Popen(["smbd", "--foreground", "--no-process-group", "-s", str(conf)],
                             stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,
                             stdin=subprocess.DEVNULL, start_new_session=True)
 
