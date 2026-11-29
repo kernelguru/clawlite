@@ -345,6 +345,43 @@ def render_unattend(opts: dict) -> str:
     return tpl
 
 
+def memory_limit_bytes() -> int:
+    """Verfügbarer RAM – berücksichtigt das cgroup-Limit von Container/LXC."""
+    avail = 0
+    try:
+        for line in open("/proc/meminfo"):
+            if line.startswith("MemAvailable:"):
+                avail = int(line.split()[1]) * 1024
+    except OSError:
+        pass
+    for f in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            v = open(f).read().strip()
+            if v.isdigit() and int(v) < 1 << 60:
+                used = 0
+                for u in ("/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory/memory.usage_in_bytes"):
+                    try:
+                        used = int(open(u).read().strip())
+                        break
+                    except (OSError, ValueError):
+                        pass
+                avail = min(avail or 1 << 62, max(int(v) - used, 0))
+                break
+        except OSError:
+            pass
+    return avail
+
+
+def solid_threads(log) -> int:
+    """LZMS solid braucht grob 1 GiB pro Thread – Threads ans freie RAM anpassen."""
+    if os.environ.get("WIM_THREADS"):
+        return max(1, int(os.environ["WIM_THREADS"]))
+    free_gib = memory_limit_bytes() / (1 << 30)
+    n = max(1, min(os.cpu_count() or 1, int((free_gib - 1) / 1.1)))
+    log(f"  {free_gib:.1f} GiB RAM frei → {n} Thread(s) für LZMS")
+    return n
+
+
 # --------------------------------------------------------------- Zwischenstand
 
 def save_checkpoint(work: pathlib.Path, data: dict) -> None:
@@ -585,7 +622,8 @@ def build(job, opts: dict) -> pathlib.Path:
         comp = opts.get("compression", "esd")
         if comp == "esd":
             final = media / "sources" / "install.esd"
-            run(["wimexport", tmp_wim, "1", final, "--solid"], log)
+            n = solid_threads(log)
+            run(["wimexport", tmp_wim, "1", final, "--solid", f"--threads={n}"], log)
         else:
             final = media / "sources" / "install.wim"
             run(["wimexport", tmp_wim, "1", final, "--compress=LZX"], log)
