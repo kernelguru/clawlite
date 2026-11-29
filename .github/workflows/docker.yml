@@ -102,3 +102,14 @@ jobs:
           assert png.exists() and png.read_bytes()[:4] == b"\x89PNG", "kein PNG"
           print("Bildschirmfoto ok:", png.stat().st_size, "Bytes")
           '
+
+      - name: ISO9660-Namen für etfsboot testen
+        if: github.event_name != 'pull_request'
+        run: |
+          docker run --rm --entrypoint sh ghcr.io/${{ github.repository }}:sha-${GITHUB_SHA::7} -c '
+          set -e
+          mkdir -p /tmp/i/boot && echo x > /tmp/i/bootmgr && head -c 2048 /dev/zero > /tmp/i/boot/etfsboot.com
+          xorriso -as mkisofs -iso-level 3 -N -d -J -joliet-long -volid T -b boot/etfsboot.com -no-emul-boot -boot-load-size 8 -o /tmp/t.iso /tmp/i 2>/dev/null
+          xorriso -indev /tmp/t.iso -rr_reading off -joliet off -ls / 2>/dev/null | tee /tmp/ls.txt
+          grep -qx "'"'"'BOOTMGR'"'"'" /tmp/ls.txt && echo "BOOTMGR ohne Punkt/Version: ok"
+          '

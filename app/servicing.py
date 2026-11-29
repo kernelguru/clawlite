@@ -251,7 +251,7 @@ def integrate(wim: pathlib.Path, media: pathlib.Path, updates: list[dict],
     builder.run(["wimupdate", pe_wim, "1",
                  f"--command=add '{sv / 'winpeshl.ini'}' '/Windows/System32/winpeshl.ini'"], log, quiet=True)
     pe_iso = sv / "winpe.iso"
-    builder.run(["xorriso", "-as", "mkisofs", "-iso-level", "3", "-J", "-joliet-long",
+    builder.run(["xorriso", "-as", "mkisofs", "-iso-level", "3", "-N", "-d", "-J", "-joliet-long",
                  "-volid", "CLAWPE", "-b", etfs.relative_to(media).as_posix(),
                  "-no-emul-boot", "-boot-load-size", "8", "-o", pe_iso, pe], log, quiet=True)
     shutil.rmtree(pe)

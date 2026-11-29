@@ -523,7 +523,7 @@ def build(job, opts: dict) -> pathlib.Path:
         stamp = time.strftime("%Y%m%d-%H%M")
         out = settings.OUT / f"clawlite-{profile_id}-{stamp}.iso"
         cmd = ["xorriso", "-compliance", "joliet_long_paths:joliet_long_names",
-               "-as", "mkisofs", "-iso-level", "3", "-full-iso9660-filenames",
+               "-as", "mkisofs", "-iso-level", "3", "-N", "-d", "-full-iso9660-filenames",
                "-J", "-joliet-long", "-volid", "CLAWLITE"]
         if bios:
             cmd += ["-b", bios.relative_to(media).as_posix(), "-no-emul-boot",
