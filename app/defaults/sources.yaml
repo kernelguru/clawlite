@@ -103,7 +103,12 @@ sources:
     exclude: ['Preview', 'Server', 'arm64']
 
 # Werden beim ersten Login per winget installiert (Internet nötig)
+#   source: winget (Standard) oder msstore (installiert vorher automatisch den Store)
+#   stage:  pre = vor den Installern (MSI Center M), post = danach (Standard)
 winget_packages:
+  - {id: 9MWPM2CQNLHN, name: Gaming Services, source: msstore, stage: pre, enabled: true}
+  - {id: 9NZKPSTSNW4P, name: Game Bar, source: msstore, stage: pre, enabled: true}
+  - {id: 9MV0B5HZVK9Z, name: Xbox, source: msstore, stage: pre, enabled: true}
   - {id: Microsoft.VCRedist.2015+.x64, enabled: true}
   - {id: Microsoft.VCRedist.2015+.x86, enabled: true}
   - {id: Microsoft.DirectX, enabled: true}

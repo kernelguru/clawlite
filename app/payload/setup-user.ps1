@@ -45,6 +45,54 @@ if (-not $online) {
     for ($n = 0; $n -lt 30 -and -not $online; $n++) { Start-Sleep 10; $online = Test-Net }
 }
 
+# ---------------------------------------------------------------- winget bereitstellen
+# Einträge: alt = nur ID (String), neu = {id, source, stage, name}
+$pkgs = @(@($cfg.winget) | Where-Object { $_ } | ForEach-Object {
+    if ($_ -is [string]) { [pscustomobject]@{ id = $_; source = 'winget'; stage = 'post'; name = $_ } }
+    else { [pscustomobject]@{ id = $_.id; source = ($_.source, 'winget' -ne $null)[0]; stage = ($_.stage, 'post' -ne $null)[0]; name = ($_.name, $_.id -ne $null)[0] } }
+})
+$wg = Get-Command winget.exe -ErrorAction SilentlyContinue
+if ($pkgs.Count -gt 0 -and -not $wg -and (Test-Path "$Root\Winget")) {
+    Write-Host '== winget (App Installer) installieren'
+    Get-ChildItem "$Root\Winget\deps" -Recurse -Include *.appx, *.msix -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -match '\\x64\\' -or $_.Name -match 'x64' } |
+        ForEach-Object { try { Add-AppxPackage -Path $_.FullName -ErrorAction Stop } catch { Write-Host "   $($_.Exception.Message)" } }
+    $bundle = Get-ChildItem "$Root\Winget" -Filter *.msixbundle | Select-Object -First 1
+    if ($bundle) {
+        try { Add-AppxPackage -Path $bundle.FullName -ErrorAction Stop } catch { Write-Host "   $($_.Exception.Message)" }
+    }
+    Start-Sleep 5
+    $wg = Get-Command winget.exe -ErrorAction SilentlyContinue
+    if (-not $wg) { $wg = Get-Item "$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe" -ErrorAction SilentlyContinue }
+}
+
+function Install-Pkgs($list) {
+    if (-not $list -or @($list).Count -eq 0) { return }
+    if (-not $wg)     { Write-Host '! winget nicht verfügbar'; return }
+    if (-not $online) { Write-Host '! Offline – winget-Pakete übersprungen'; return }
+    foreach ($p in @($list)) {
+        if ($done.ContainsKey("wg:$($p.id)")) { continue }
+        Write-Host "== $($p.name) ($($p.source): $($p.id))"
+        & $wg.Source install --id $p.id --source $p.source -e --silent --accept-package-agreements `
+            --accept-source-agreements --disable-interactivity
+        if ($LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq -1978335189) { Mark "wg:$($p.id)" }   # 0x8A15002B = schon installiert
+        else { Write-Host "   exit $LASTEXITCODE" }
+    }
+}
+
+# ---------------------------------------------------------------- Microsoft Store (fehlt in der LTSC)
+# MSI Center M 2.x braucht Game Bar + Gaming Services, und die gibt es nur über den Store.
+if ($online -and ($pkgs | Where-Object source -eq 'msstore') -and -not (Get-AppxPackage Microsoft.WindowsStore)) {
+    Write-Host '== Microsoft Store installieren (wsreset -i) – dauert ein paar Minuten'
+    Start-Process wsreset.exe -ArgumentList '-i' -WindowStyle Hidden
+    for ($n = 0; $n -lt 60 -and -not (Get-AppxPackage Microsoft.WindowsStore); $n++) { Start-Sleep 10 }
+    if (Get-AppxPackage Microsoft.WindowsStore) { Write-Host '   Store installiert'; Start-Sleep 20 }
+    else { Write-Host '! Store nicht erschienen – Store-Pakete später über "Claw-Setup fortsetzen"' }
+}
+
+# Vor den Installern: Gaming Services, Game Bar, Xbox (MSI Center M prüft beim Update darauf)
+Install-Pkgs ($pkgs | Where-Object stage -eq 'pre')
+
 # ---------------------------------------------------------------- Installer (MSI Center M braucht Internet)
 $manual = @()
 foreach ($i in @($cfg.installers)) {
@@ -62,36 +110,36 @@ foreach ($i in @($cfg.installers)) {
     if ($p.ExitCode -in 0, 3010, 1641) { Mark $key } else { $manual += $i }
 }
 
-# ---------------------------------------------------------------- winget
-if (@($cfg.winget).Count -gt 0) {
-    $wg = Get-Command winget.exe -ErrorAction SilentlyContinue
-    if (-not $wg -and (Test-Path "$Root\Winget")) {
-        Write-Host '== winget (App Installer) installieren'
-        Get-ChildItem "$Root\Winget\deps" -Recurse -Include *.appx, *.msix -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -match '\\x64\\' -or $_.Name -match 'x64' } |
-            ForEach-Object { try { Add-AppxPackage -Path $_.FullName -ErrorAction Stop } catch { Write-Host "   $($_.Exception.Message)" } }
-        $bundle = Get-ChildItem "$Root\Winget" -Filter *.msixbundle | Select-Object -First 1
-        if ($bundle) {
-            try { Add-AppxPackage -Path $bundle.FullName -ErrorAction Stop } catch { Write-Host "   $($_.Exception.Message)" }
-        }
-        Start-Sleep 5
-        $wg = Get-Command winget.exe -ErrorAction SilentlyContinue
-        if (-not $wg) { $wg = Get-Item "$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe" -ErrorAction SilentlyContinue }
+# ---------------------------------------------------------------- übrige winget-Pakete
+Install-Pkgs ($pkgs | Where-Object stage -ne 'pre')
+
+# ---------------------------------------------------------------- Hintergrund-Apps (nach den Installern)
+if (Has 'bg_apps_off') {
+    # Intel Energy Server (kommt mit der Intel-Grafiksoftware)
+    Get-Service | Where-Object Name -like 'ESRV*' | ForEach-Object {
+        Stop-Service $_.Name -Force -ErrorAction SilentlyContinue
+        Set-Service $_.Name -StartupType Disabled -ErrorAction SilentlyContinue
+        Write-Host "Dienst $($_.Name) -> Disabled"
     }
-    if ($wg -and $online) {
-        foreach ($id in @($cfg.winget)) {
-            if ($done.ContainsKey("wg:$id")) { continue }
-            Write-Host "== winget: $id"
-            & $wg.Source install --id $id -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
-            if ($LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq -1978335189) { Mark "wg:$id" }   # 0x8A15002B = schon installiert
-            else { Write-Host "   exit $LASTEXITCODE" }
+    # Autostart der Intel-Grafiksoftware (Run-Einträge und Aufgaben)
+    foreach ($run in 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run',
+                     'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run',
+                     'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run') {
+        if (-not (Test-Path $run)) { continue }
+        (Get-Item $run).Property | Where-Object { $_ -match 'Intel.*Graphics|IntelGraphicsSoftware|IGCC' } | ForEach-Object {
+            Remove-ItemProperty -Path $run -Name $_ -ErrorAction SilentlyContinue
+            Write-Host "Autostart entfernt: $_"
         }
-    } elseif (-not $wg) { Write-Host '! winget nicht verfügbar' }
-    else { Write-Host '! Offline – winget-Pakete übersprungen' }
+    }
+    Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object TaskName -match 'Intel.*Graphics.*(Start|Logon|Launch)' |
+        Disable-ScheduledTask -ErrorAction SilentlyContinue | Out-Null
+    # Websuche im Startmenü aus
+    Set-Reg 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' 'DisableSearchBoxSuggestions' 1
+    Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' 'BingSearchEnabled' 0
 }
 
 # ---------------------------------------------------------------- Abschluss
-$pending = @($cfg.winget | Where-Object { -not $done.ContainsKey("wg:$_") })
+$pending = @($pkgs | Where-Object { -not $done.ContainsKey("wg:$($_.id)") } | ForEach-Object { $_.name })
 if ($pending.Count -gt 0 -or $manual.Count -gt 0) {
     New-Shortcut 'Claw-Setup fortsetzen' 'powershell.exe' "-NoProfile -ExecutionPolicy Bypass -File $Root\setup-user.ps1"
 } else {

@@ -31,6 +31,11 @@ die automatisch frisch aus dem Netz geladen werden.
 6. `autounattend.xml` (lokales Konto, kein MS-Konto, deutsch) + Setup-Skripte.
 7. Image als ESD/LZMS komprimieren, ISO mit UEFI-Boot bauen (ohne „Press any key“).
 
+**Microsoft Store, Game Bar, Gaming Services, Xbox:** MSI Center M 2.x braucht die
+Game Bar (Quick Settings), die es nur über den Store gibt – die LTSC hat keinen. Beim ersten
+Login installiert clawlite daher den Store (`wsreset -i`) und danach per winget aus der
+Store-Quelle Gaming Services, Game Bar und Xbox – *vor* MSI Center M.
+
 **Bei der Installation:** `SetupComplete.cmd` (SYSTEM) installiert die Treiber und
 setzt die System-Tweaks. Beim **ersten Login** wartet `setup-user.ps1` auf WLAN,
 installiert MSI Center M, winget und die winget-Pakete (Steam, VC++-Runtimes, DirectX …).
@@ -45,6 +50,7 @@ Logs: `C:\ClawSetup\logs`, Zusammenfassung: `clawlite-Status.txt` auf dem Deskto
 | Ruhezustand aus, reservierter Speicher aus, CompactOS | ✓ | ✓ |
 | Unnötige Dienste (Xbox-Dienste bleiben!) | ✓ | ✓ |
 | RAM sparen: Edge ohne Startup Boost/Hintergrund, Druck-, Diagnose-, Übermittlungs- und CDP-Dienste aus | ✓ | ✓ |
+| Hintergrund-Apps aus: Intel Energy Server, Autostart Intel-Grafiksoftware, Sperrbildschirm, Websuche | ✓ | ✓ |
 | Ohne Nahimic (Audioeffekte) | optional | optional |
 | VBS/HVCI aus | | ✓ |
 | Suchindex & SysMain aus | | ✓ |

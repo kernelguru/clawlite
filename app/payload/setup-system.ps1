@@ -66,8 +66,12 @@ if (Has 'consumer_features_off') {
     Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' 'DisableCloudOptimizedContent' 1
 }
 
-if (Has 'gamedvr_off') {
-    Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR' 'AllowGameDVR' 0
+# gamedvr_off: nur beim Benutzer (setup-user.ps1). Die Richtlinie AllowGameDVR=0 würde
+# die Game Bar blockieren, die MSI Center M für die Quick Settings braucht.
+Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR' 'AllowGameDVR' -ErrorAction SilentlyContinue
+
+if (Has 'bg_apps_off') {
+    Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Personalization' 'NoLockScreen' 1   # Sperrbildschirm aus
 }
 
 if (Has 'vbs_off') {

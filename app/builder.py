@@ -347,8 +347,15 @@ def render_unattend(opts: dict) -> str:
     return tpl
 
 
+_MEM_WARNED = False
+
+
 def memory_limit_bytes() -> int:
-    """Verfügbarer RAM – berücksichtigt das cgroup-Limit von Container/LXC."""
+    """Verfügbarer RAM – berücksichtigt MEMORY_LIMIT_GB und das cgroup-Limit (mem_limit).
+    Achtung: Docker im LXC sieht in /proc/meminfo die Werte des Hosts, nicht die des LXC."""
+    global _MEM_WARNED
+    if os.environ.get("MEMORY_LIMIT_GB"):
+        return int(float(os.environ["MEMORY_LIMIT_GB"]) * (1 << 30))
     avail = 0
     try:
         for line in open("/proc/meminfo"):
@@ -368,9 +375,13 @@ def memory_limit_bytes() -> int:
                     except (OSError, ValueError):
                         pass
                 avail = min(avail or 1 << 62, max(int(v) - used, 0))
-                break
+                return avail
         except OSError:
             pass
+    if not _MEM_WARNED:
+        _MEM_WARNED = True
+        print("WARNUNG: kein Speicherlimit gefunden – nutze Host-Werte aus /proc/meminfo. "
+              "Im LXC bitte mem_limit in der docker-compose.yml setzen.", flush=True)
     return avail
 
 
@@ -380,6 +391,9 @@ def solid_threads(log) -> int:
     if os.environ.get("WIM_THREADS"):
         return max(1, int(os.environ["WIM_THREADS"]))
     free_gib = memory_limit_bytes() / (1 << 30)
+    if _MEM_WARNED and not os.environ.get("MEMORY_LIMIT_GB"):
+        log("! Kein Speicherlimit erkannt – Wert kommt evtl. vom Proxmox-Host statt vom LXC. "
+            "mem_limit in der docker-compose.yml setzen!")
     n = max(1, min(os.cpu_count() or 1, int((free_gib - 1.5) / 2)))
     log(f"  {free_gib:.1f} GiB RAM frei → {n} Thread(s) für LZMS")
     return n
@@ -606,7 +620,9 @@ def build(job, opts: dict) -> pathlib.Path:
         sc = media / "sources" / "$OEM$" / "$$" / "Setup" / "Scripts"
         sc.mkdir(parents=True)
         write_windows_text(settings.PAYLOAD / "SetupComplete.cmd", sc / "SetupComplete.cmd")
-        winget_ids = [p["id"] for p in cfg.get("winget_packages", []) or [] if p.get("enabled", True)]
+        winget_ids = [{"id": p["id"], "name": p.get("name", p["id"]),
+                       "source": p.get("source", "winget"), "stage": p.get("stage", "post")}
+                      for p in cfg.get("winget_packages", []) or [] if p.get("enabled", True)]
         conf = {
             "profile": profile_id,
             "tweaks": tw,

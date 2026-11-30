@@ -75,3 +75,27 @@ def merge_new_default_sources() -> None:
         SOURCES_FILE.write_text(user_text[:insert_at].rstrip("\n") + "\n" + block
                                 + user_text[insert_at:], encoding="utf-8")
     known_file.write_text(json.dumps(sorted(known | set(default_ids))))
+
+    # neue Standard-winget-Pakete ebenso ergänzen
+    wknown_file = STATE / "known_default_winget.json"
+    dcfg = yaml.safe_load(default_text) or {}
+    d_w = [p for p in dcfg.get("winget_packages", []) or [] if isinstance(p, dict)]
+    utext = SOURCES_FILE.read_text(encoding="utf-8")
+    u_ids = {p.get("id") for p in (yaml.safe_load(utext) or {}).get("winget_packages", []) or []
+             if isinstance(p, dict)}
+    try:
+        wknown = set(json.loads(wknown_file.read_text()))
+    except (FileNotFoundError, json.JSONDecodeError):
+        wknown = set(u_ids) | {"Microsoft.VCRedist.2015+.x64", "Microsoft.VCRedist.2015+.x86",
+                               "Microsoft.DirectX", "Microsoft.DotNet.DesktopRuntime.8", "Valve.Steam",
+                               "Playnite.Playnite", "7zip.7zip", "Intel.IntelDriverAndSupportAssistant"}
+    add = [p for p in d_w if p["id"] not in wknown and p["id"] not in u_ids]
+    if add and re.search(r"(?m)^winget_packages:\s*$", utext):
+        lines = []
+        for p in add:
+            lines.append("  - {" + ", ".join(f"{k}: {v if not isinstance(v, bool) else str(v).lower()}"
+                                             for k, v in p.items()) + "}")
+        utext = re.sub(r"(?m)^winget_packages:\s*$",
+                       "winget_packages:\n" + "\n".join(lines), utext, count=1)
+        SOURCES_FILE.write_text(utext, encoding="utf-8")
+    wknown_file.write_text(json.dumps(sorted(wknown | {p["id"] for p in d_w})))

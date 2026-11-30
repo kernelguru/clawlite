@@ -298,7 +298,7 @@ async function loadSources() {
       <td><b>${esc(s.name || s.id)}</b>${items}</td><td class="hide-sm mono muted">${esc(s.type)}</td>
       <td>${st}</td><td style="text-align:right"><button onclick="testSrc('${esc(s.id)}', this)">Test</button></td></tr>`;
   }).join('');
-  const wp = (r.config.winget_packages || []).filter(p => p.enabled !== false).map(p => p.id);
+  const wp = (r.config.winget_packages || []).filter(p => p.enabled !== false).map(p => p.name || p.id);
   $('#wingetinfo').innerHTML = wp.length ? `Beim ersten Login per winget: <span class="mono">${wp.map(esc).join(', ')}</span> <span class="muted">(im YAML änderbar)</span>` : '';
 }
 async function toggleSrc(id, on) { try { await api(`/api/sources/${encodeURIComponent(id)}/enabled?enabled=${on}`, { method: 'POST' }) } catch (e) { alert(e.message) } loadSources() }

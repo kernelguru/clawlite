@@ -4,6 +4,9 @@ services:
     # build: .            # alternativ lokal bauen
     container_name: clawlite
     restart: unless-stopped
+    # Speicherlimit: ~1 GB unter dem RAM des LXC. Ohne Limit sieht der Container im LXC
+    # die RAM-Werte des Proxmox-Hosts und plant zu viele Threads ein.
+    mem_limit: 11g
     # KVM für die Update-Integration (ohne KVM: Zeile auskommentieren – dann sehr langsam)
     devices:
       - /dev/kvm:/dev/kvm

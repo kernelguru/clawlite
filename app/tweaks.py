@@ -22,8 +22,9 @@ CATALOG = {
     },
     "gamedvr_off": {
         "name": "Game DVR aus",
-        "desc": "Hintergrundaufnahme der Xbox Game Bar aus – spart CPU/GPU. Xbox-Dienste bleiben aktiv.",
-        "phase": ["system", "user"],
+        "desc": "Hintergrundaufnahme der Game Bar aus – spart CPU/GPU. Die Game Bar selbst bleibt nutzbar "
+                "(MSI Center M braucht sie für die Quick Settings).",
+        "phase": ["user"],
         "risk": "low",
     },
     "hibernate_off": {
@@ -79,6 +80,13 @@ CATALOG = {
         "desc": "Edge ohne Startup Boost/Hintergrundmodus; Druckwarteschlange, Diagnose­dienste, "
                 "Übermittlungsoptimierung und Connected Devices aus bzw. manuell. Touch-Tastatur bleibt.",
         "phase": ["system"],
+        "risk": "low",
+    },
+    "bg_apps_off": {
+        "name": "Hintergrund-Apps aus",
+        "desc": "Intel Energy Server und Autostart der Intel-Grafiksoftware aus, kein Sperrbildschirm, "
+                "keine Websuche im Startmenü. Spart ca. 0,8–1 GB RAM. Xbox-App bleibt unangetastet.",
+        "phase": ["system", "user"],
         "risk": "low",
     },
     "nahimic_off": {
